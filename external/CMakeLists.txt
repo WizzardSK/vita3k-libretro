@@ -101,6 +101,9 @@ if(NINTENDO_SWITCH2)
 endif()
 add_subdirectory(sdl)
 if(NINTENDO_SWITCH2)
+	# only SDL is built as a Unix port: dynarmic takes its generic
+	# exception handler (no signals to catch faults with)
+	unset(UNIX)
 	target_compile_options(SDL3-static PRIVATE -include ${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/sdl-compat.h)
 endif()
 

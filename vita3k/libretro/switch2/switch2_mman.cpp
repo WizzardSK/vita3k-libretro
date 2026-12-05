@@ -1,0 +1,186 @@
+// Switch 2 (libounce): mmap and friends for Vita3K (see include/sys/mman.h).
+//
+// The guest's 4 GB address space is one PROT_NONE mapping (mem.cpp). It is
+// reserved in the stack region (virtmem), and a range made accessible gets
+// heap memory mapped in with svcMapMemory, a run of pages at a time; each
+// page is mapped once and stays until munmap. madvise(DONTNEED) zeroes.
+// Other anonymous mappings are plain heap blocks.
+#include <sys/mman.h>
+
+#include <switch.h>
+
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+namespace {
+
+constexpr size_t PAGE = 0x1000;
+
+struct Run {
+    uintptr_t dst;
+    void *src;
+    size_t size;
+};
+
+struct Region {
+    uintptr_t base;
+    size_t size;
+    VirtmemReservation *reservation;
+    std::vector<bool> mapped; // per page
+    std::vector<Run> runs;
+};
+
+struct Block {
+    void *ptr;
+    size_t size;
+};
+
+std::mutex lock;
+std::vector<Region> regions;
+std::vector<Block> blocks;
+
+Region *find_region(uintptr_t a) {
+    for (auto &r : regions)
+        if (a >= r.base && a < r.base + r.size)
+            return &r;
+    return nullptr;
+}
+
+// maps pages [first, last) of the region that are not mapped yet
+bool commit(Region &r, size_t first, size_t last) {
+    size_t p = first;
+    while (p < last) {
+        if (r.mapped[p]) {
+            p++;
+            continue;
+        }
+        size_t q = p;
+        while (q < last && !r.mapped[q])
+            q++;
+        const size_t size = (q - p) * PAGE;
+        void *src = aligned_alloc(PAGE, size);
+        if (!src)
+            return false;
+        memset(src, 0, size);
+        const uintptr_t dst = r.base + p * PAGE;
+        if (R_FAILED(svcMapMemory(reinterpret_cast<void *>(dst), src, size))) {
+            free(src);
+            return false;
+        }
+        r.runs.push_back({ dst, src, size });
+        for (size_t i = p; i < q; i++)
+            r.mapped[i] = true;
+        p = q;
+    }
+    return true;
+}
+
+} // namespace
+
+extern "C" {
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+    (void)addr;
+    (void)off;
+    if (!(flags & MAP_ANONYMOUS) || fd > 0 || len == 0) {
+        errno = ENOSYS;
+        return MAP_FAILED;
+    }
+    len = (len + PAGE - 1) & ~(PAGE - 1);
+    std::lock_guard<std::mutex> guard(lock);
+    if (prot == PROT_NONE) {
+        virtmemLock();
+        void *base = virtmemFindStack(len, PAGE);
+        VirtmemReservation *rv = base ? virtmemAddReservation(base, len) : nullptr;
+        virtmemUnlock();
+        if (!rv) {
+            errno = ENOMEM;
+            return MAP_FAILED;
+        }
+        regions.push_back({ reinterpret_cast<uintptr_t>(base), len, rv, std::vector<bool>(len / PAGE), {} });
+        return base;
+    }
+    void *p = aligned_alloc(PAGE, len);
+    if (!p) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    memset(p, 0, len);
+    blocks.push_back({ p, len });
+    return p;
+}
+
+int munmap(void *addr, size_t len) {
+    (void)len;
+    std::lock_guard<std::mutex> guard(lock);
+    const uintptr_t a = reinterpret_cast<uintptr_t>(addr);
+    for (size_t i = 0; i < regions.size(); i++) {
+        Region &r = regions[i];
+        if (r.base != a)
+            continue;
+        for (const Run &run : r.runs) {
+            svcUnmapMemory(reinterpret_cast<void *>(run.dst), run.src, run.size);
+            free(run.src);
+        }
+        virtmemLock();
+        virtmemRemoveReservation(r.reservation);
+        virtmemUnlock();
+        regions.erase(regions.begin() + i);
+        return 0;
+    }
+    for (size_t i = 0; i < blocks.size(); i++) {
+        if (blocks[i].ptr == addr) {
+            free(addr);
+            blocks.erase(blocks.begin() + i);
+            return 0;
+        }
+    }
+    errno = EINVAL;
+    return -1;
+}
+
+int mprotect(void *addr, size_t len, int prot) {
+    if (prot == PROT_NONE || len == 0)
+        return 0;
+    std::lock_guard<std::mutex> guard(lock);
+    const uintptr_t a = reinterpret_cast<uintptr_t>(addr);
+    Region *r = find_region(a);
+    if (!r)
+        return 0; // a heap block: always accessible
+    const size_t first = (a - r->base) / PAGE;
+    size_t last = (a - r->base + len + PAGE - 1) / PAGE;
+    if (last > r->mapped.size())
+        last = r->mapped.size();
+    if (!commit(*r, first, last)) {
+        errno = ENOMEM;
+        return -1;
+    }
+    return 0;
+}
+
+int msync(void *, size_t, int) {
+    return 0;
+}
+
+int madvise(void *addr, size_t len, int advice) {
+    if (advice != MADV_DONTNEED)
+        return 0;
+    std::lock_guard<std::mutex> guard(lock);
+    const uintptr_t a = reinterpret_cast<uintptr_t>(addr);
+    Region *r = find_region(a);
+    if (!r)
+        return 0;
+    const size_t first = (a - r->base) / PAGE;
+    size_t last = (a - r->base + len + PAGE - 1) / PAGE;
+    if (last > r->mapped.size())
+        last = r->mapped.size();
+    for (size_t p = first; p < last; p++)
+        if (r->mapped[p])
+            memset(reinterpret_cast<void *>(r->base + p * PAGE), 0, PAGE);
+    return 0;
+}
+
+} // extern "C"

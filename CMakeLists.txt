@@ -156,6 +156,13 @@ if(CMAKE_GENERATOR MATCHES "Visual Studio" AND (CMAKE_C_COMPILER_ID MATCHES "MSV
 	string(APPEND CMAKE_CXX_FLAGS " /MP")
 endif()
 
+# Switch 2 (libounce, newlib): a compatibility header in every source, and
+# the POSIX headers newlib lacks (vita3k/libretro/switch2)
+if(NINTENDO_SWITCH2)
+	add_compile_options("SHELL:-include ${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/compat.h")
+	include_directories(BEFORE SYSTEM "${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/include")
+endif()
+
 add_subdirectory(external)
 add_subdirectory(vita3k)
 add_subdirectory(tools/gen-modules)
