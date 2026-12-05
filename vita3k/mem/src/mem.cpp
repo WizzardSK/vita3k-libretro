@@ -617,6 +617,19 @@ void unregister_access_violation_handler() {
     access_violation_handler = nullptr;
 }
 
+#elif defined(__SWITCH2__)
+
+// Switch 2 (libounce): no signals, and the memory never faults (protection
+// is not enforced, switch2_mman.cpp): nothing to register
+
+static void register_access_violation_handler(const AccessViolationHandler &handler) {
+    access_violation_handler = handler;
+}
+
+void unregister_access_violation_handler() {
+    access_violation_handler = nullptr;
+}
+
 #else
 
 // The handlers there were before ours: put back when the memory goes (the

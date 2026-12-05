@@ -29,7 +29,11 @@
 #endif
 #include <util/vector_utils.h>
 
+// Switch 2: GCC 15 for libounce stops with an internal compiler error in
+// CLI11 (CLI11.hpp:918); the core never parses a command line
+#ifndef __SWITCH2__
 #include <CLI11.hpp>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -327,6 +331,7 @@ ExitCode serialize_config(Config &cfg, const fs::path &output_path) {
     return Success;
 }
 
+#ifndef __SWITCH2__
 ExitCode init_config(Config &cfg, int argc, char **argv, const Root &root_paths, bool portable) {
     // Always generate the default configuration file
     Config command_line{};
@@ -496,6 +501,8 @@ ExitCode init_config(Config &cfg, int argc, char **argv, const Root &root_paths,
 
     return Success;
 }
+#endif
+
 
 } // namespace config
 
