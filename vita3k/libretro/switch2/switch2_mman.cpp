@@ -1,10 +1,12 @@
 // Switch 2 (libounce): mmap and friends for Vita3K (see include/sys/mman.h).
 //
 // The guest's 4 GB address space is one PROT_NONE mapping (mem.cpp). It is
-// reserved in the stack region (virtmem), and a range made accessible gets
-// heap memory mapped in with svcMapMemory, a run of pages at a time; each
-// page is mapped once and stays until munmap. madvise(DONTNEED) zeroes.
-// Other anonymous mappings are plain heap blocks.
+// reserved in the alias region, where svcMapPhysicalMemory maps free
+// physical memory into a range made accessible, a run of pages at a time
+// (the stack region has no room for 4 GB). Where that is refused, the
+// region is in the stack region instead and gets heap memory mapped in with
+// svcMapMemory. Each page is mapped once and stays until munmap.
+// madvise(DONTNEED) zeroes. Other anonymous mappings are plain heap blocks.
 #include <sys/mman.h>
 
 #include <switch.h>
@@ -28,7 +30,8 @@ struct Run {
 struct Region {
     uintptr_t base;
     size_t size;
-    VirtmemReservation *reservation;
+    VirtmemReservation *reservation; // stack region; null in the alias region
+    bool physical;                   // svcMapPhysicalMemory
     std::vector<bool> mapped; // per page
     std::vector<Run> runs;
 };
@@ -61,6 +64,17 @@ bool commit(Region &r, size_t first, size_t last) {
         while (q < last && !r.mapped[q])
             q++;
         const size_t size = (q - p) * PAGE;
+        const uintptr_t at = r.base + p * PAGE;
+        if (r.physical) {
+            if (R_FAILED(svcMapPhysicalMemory(reinterpret_cast<void *>(at), size)))
+                return false;
+            memset(reinterpret_cast<void *>(at), 0, size);
+            r.runs.push_back({ at, nullptr, size });
+            for (size_t i = p; i < q; i++)
+                r.mapped[i] = true;
+            p = q;
+            continue;
+        }
         void *src = aligned_alloc(PAGE, size);
         if (!src)
             return false;
@@ -78,6 +92,46 @@ bool commit(Region &r, size_t first, size_t last) {
     return true;
 }
 
+// A free range of len bytes in the alias region where svcMapPhysicalMemory
+// works (tried with one page), or 0
+uintptr_t alias_range(size_t len) {
+    u64 base = 0, size = 0;
+    if (R_FAILED(svcGetInfo(&base, InfoType_AliasRegionAddress, CUR_PROCESS_HANDLE, 0)) ||
+        R_FAILED(svcGetInfo(&size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0)) || size < len)
+        return 0;
+    const u64 align = 0x200000;
+    u64 at = (base + align - 1) & ~(align - 1);
+    while (at + len <= base + size) {
+        // the whole range unmapped, and not one of ours
+        u64 a = at;
+        bool free_range = true;
+        while (a < at + len) {
+            MemoryInfo mi;
+            u32 pi;
+            if (R_FAILED(svcQueryMemory(&mi, &pi, a)))
+                return 0;
+            if (mi.type != MemType_Unmapped) {
+                free_range = false;
+                at = (mi.addr + mi.size + align - 1) & ~(align - 1);
+                break;
+            }
+            a = mi.addr + mi.size;
+        }
+        for (const auto &r : regions)
+            if (at < r.base + r.size && r.base < at + len) {
+                free_range = false;
+                at = (r.base + r.size + align - 1) & ~(align - 1);
+            }
+        if (!free_range)
+            continue;
+        if (R_FAILED(svcMapPhysicalMemory(reinterpret_cast<void *>(at), PAGE)))
+            return 0;
+        svcUnmapPhysicalMemory(reinterpret_cast<void *>(at), PAGE);
+        return at;
+    }
+    return 0;
+}
+
 } // namespace
 
 extern "C" {
@@ -92,6 +146,10 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     len = (len + PAGE - 1) & ~(PAGE - 1);
     std::lock_guard<std::mutex> guard(lock);
     if (prot == PROT_NONE) {
+        if (const uintptr_t at = alias_range(len)) {
+            regions.push_back({ at, len, nullptr, true, std::vector<bool>(len / PAGE), {} });
+            return reinterpret_cast<void *>(at);
+        }
         virtmemLock();
         void *base = virtmemFindStack(len, PAGE);
         VirtmemReservation *rv = base ? virtmemAddReservation(base, len) : nullptr;
@@ -100,7 +158,7 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
             errno = ENOMEM;
             return MAP_FAILED;
         }
-        regions.push_back({ reinterpret_cast<uintptr_t>(base), len, rv, std::vector<bool>(len / PAGE), {} });
+        regions.push_back({ reinterpret_cast<uintptr_t>(base), len, rv, false, std::vector<bool>(len / PAGE), {} });
         return base;
     }
     void *p = aligned_alloc(PAGE, len);
@@ -122,12 +180,18 @@ int munmap(void *addr, size_t len) {
         if (r.base != a)
             continue;
         for (const Run &run : r.runs) {
+            if (r.physical) {
+                svcUnmapPhysicalMemory(reinterpret_cast<void *>(run.dst), run.size);
+                continue;
+            }
             svcUnmapMemory(reinterpret_cast<void *>(run.dst), run.src, run.size);
             free(run.src);
         }
-        virtmemLock();
-        virtmemRemoveReservation(r.reservation);
-        virtmemUnlock();
+        if (r.reservation) {
+            virtmemLock();
+            virtmemRemoveReservation(r.reservation);
+            virtmemUnlock();
+        }
         regions.erase(regions.begin() + i);
         return 0;
     }
