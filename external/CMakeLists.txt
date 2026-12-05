@@ -149,6 +149,20 @@ endif()
 set(DYNARMIC_TESTS OFF CACHE BOOL "")
 set(DYNARMIC_NO_BUNDLED_FMT ON CACHE BOOL "")
 set(DYNARMIC_FRONTENDS "A32" CACHE STRING "")
+if(NINTENDO_SWITCH2)
+	# libounce: JIT code goes through jitCreate's two mappings (writable
+	# and executable), not memory made executable in place
+	set(_dyn_patch "${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/dynarmic_switch2.patch")
+	execute_process(COMMAND git apply --reverse --check "${_dyn_patch}"
+		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" RESULT_VARIABLE _dyn_applied OUTPUT_QUIET ERROR_QUIET)
+	if(NOT _dyn_applied EQUAL 0)
+		execute_process(COMMAND git apply "${_dyn_patch}"
+			WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" RESULT_VARIABLE _dyn_rc)
+		if(NOT _dyn_rc EQUAL 0)
+			message(FATAL_ERROR "dynarmic: ${_dyn_patch} does not apply")
+		endif()
+	endif()
+endif()
 add_subdirectory(dynarmic)
 
 if(MSVC)
