@@ -2082,6 +2082,9 @@ renderer::VulkanDeviceInfo renderer::enumerate_vulkan_devices(const std::string 
             return info;
 
         dispatch.init(vk_get_instance_proc_addr);
+#elif defined(__SWITCH2__)
+        // no Vulkan loader of the core's own there: only the frontend's device
+        return info;
 #else
         dispatch.init();
 #endif

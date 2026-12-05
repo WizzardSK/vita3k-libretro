@@ -304,6 +304,9 @@ bool init_paths(Root &root_paths) {
     // On Apple platforms, exe_path is "Contents/Resources/" inside the app bundle.
     // An extra parent_path is apparently needed because of the trailing slash.
     auto portable_path = exe_path.parent_path().parent_path().parent_path().parent_path() / "portable";
+#elif defined(__SWITCH2__)
+    // no portable layout on the Switch 2
+    const fs::path portable_path = "";
 #elif defined(__linux__)
     fs::path portable_path = "";
     auto APPIMAGE = getenv("APPIMAGE"); // Used in AppImage

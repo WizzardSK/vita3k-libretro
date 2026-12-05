@@ -8,10 +8,16 @@
 #define _GNU_SOURCE 1
 #endif
 
+/* a Unix as far as moodycamel's semaphores go (POSIX semaphore.h) */
+#ifndef __unix__
+#define __unix__ 1
+#endif
+
 /* no large-file variants: off_t is already 64-bit */
 #define stat64 stat
 #define fstat64 fstat
 #define lstat64 lstat
+#define off64_t off_t
 
 /* newlib's struct tm has no UTC offset: times are UTC */
 #define tm_gmtoff tm_isdst * 0
