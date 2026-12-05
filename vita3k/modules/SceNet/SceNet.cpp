@@ -313,6 +313,9 @@ EXPORT(int, sceNetGetMacAddress, SceNetEtherAddr *addr, int flags) {
         }
     }
     RET_NET_ERRNO(SCE_NET_ERROR_EINVAL);
+#elif defined(__SWITCH2__)
+    // no MAC address to be had there
+    RET_NET_ERRNO(SCE_NET_ERROR_EINVAL);
 #elif defined(__unix__)
     struct ifreq ifr{};
 

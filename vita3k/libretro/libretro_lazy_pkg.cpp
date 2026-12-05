@@ -45,6 +45,12 @@
 #endif
 #endif
 
+#ifdef __SWITCH2__
+// newlib's fcntl.h has an FOPEN flag of its own, which replaced util/fs.h's
+#undef FOPEN
+#define FOPEN(filename, params) libretro_fopen(filename, params)
+#endif
+
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
