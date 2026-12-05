@@ -12,7 +12,7 @@ cd "$SRC/openssl"
 CC=aarch64-none-elf-gcc AR=aarch64-none-elf-ar RANLIB=aarch64-none-elf-ranlib \
 ./Configure linux-generic64 --prefix="$PREFIX" --libdir=lib \
 	no-shared no-dso no-asm no-async no-tests no-engine no-ui-console no-afalgeng no-secure-memory \
-	-fPIC -D__SWITCH__ -D__SWITCH2__ -DOPENSSL_NO_SECURE_MEMORY -DNO_SYSLOG -I"$HERE/include" $CFLAGS $CPPFLAGS \
+	-fPIC -D__SWITCH__ -D__SWITCH2__ -DOPENSSL_NO_SECURE_MEMORY -DNO_SYSLOG -I"$HERE/include" $CFLAGS $CPPFLAGS -ftls-model=global-dynamic -mtls-dialect=trad \
 	> "$SRC/configure.log" 2>&1 || { tail -40 "$SRC/configure.log"; exit 1; }
 make -k -j"$(nproc)" build_libs > "$SRC/make.log" 2>&1 || { grep -E "error:|undefined" "$SRC/make.log" | sort -u | head -60; exit 1; }
 make install_dev > /dev/null

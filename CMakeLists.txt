@@ -160,6 +160,10 @@ endif()
 # the POSIX headers newlib lacks (vita3k/libretro/switch2)
 if(NINTENDO_SWITCH2)
 	add_compile_options("SHELL:-include ${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/compat.h")
+	# the core's thread-local variables are too many for the static TLS block
+	# libounce gives a module (it refused to load it); dynamic TLS instead of
+	# the toolchain's initial-exec
+	add_compile_options(-ftls-model=global-dynamic -mtls-dialect=trad)
 	include_directories(BEFORE SYSTEM "${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/include")
 	# the static libraries reference each other in circles (renderer
 	# calls into app, which links before it): one group, searched until
