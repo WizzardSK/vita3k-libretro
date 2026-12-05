@@ -25,6 +25,8 @@ jobs:
             echo "== probe"; ls $DEVKITPRO/portlibs/switch2/lib $DEVKITPRO/portlibs/switch/lib 2>/dev/null | tr "\n" " "; echo
             ls $DEVKITPRO/portlibs/switch2/include $DEVKITPRO/libounce/include | tr "\n" " "; echo
             cmake --version | head -1; python3 --version
+            grep -rlE "virtmemFindStack|virtmemReserve|svcMapMemory\\b" $DEVKITPRO/libounce/include | head; grep -rhE "^(Result|void\\*|VirtmemReservation\\*) (virtmem[A-Za-z]*|svcMapMemory|svcUnmapMemory|svcSetHeapSize|svcMapPhysicalMemory)\\(" $DEVKITPRO/libounce/include | head -20
+            grep -n "NINTENDO_SWITCH2\\|CMAKE_SYSTEM_NAME" $DEVKITPRO/libounce/cmake/Switch2.cmake | head
             cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DUSE_LTO=NEVER -DVITA3K_FORCE_CUSTOM_BOOST=ON -DLIBRETRO_SUFFIX=_libounce > cfg.log 2>&1; rc=$?
             grep -E "CMake (Error|Warning)|error" -A6 cfg.log | head -80
             [ $rc = 0 ] || { tail -60 cfg.log; exit $rc; }

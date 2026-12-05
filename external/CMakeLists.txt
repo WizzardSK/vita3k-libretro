@@ -92,7 +92,17 @@ if(BUILD_LIBRETRO)
 	set(SDL_WAYLAND OFF CACHE BOOL "" FORCE)
 	set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
 endif()
+# Switch 2 (libounce): the toolchain is a generic one, and SDL's Unix port
+# (pthreads, POSIX timers) is the one that fits its newlib
+if(NINTENDO_SWITCH2)
+	set(UNIX ON)
+	set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+	set(SDL_STATIC ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(sdl)
+if(NINTENDO_SWITCH2)
+	target_compile_options(SDL3-static PRIVATE -include ${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/sdl-compat.h)
+endif()
 
 # Cubeb setup, from https://github.com/RPCS3/rpcs3/blob/master/3rdparty/cubeb/CMakeLists.txt
 set(BUILD_SHARED_LIBS FALSE CACHE BOOL "Don't build shared libs")
