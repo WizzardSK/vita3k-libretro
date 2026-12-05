@@ -179,6 +179,16 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     len = (len + PAGE - 1) & ~(PAGE - 1);
     std::lock_guard<std::mutex> guard(lock);
     if (prot == PROT_NONE) {
+        {
+            u64 total = 0, used = 0, sb = 0, ss = 0, hs = 0;
+            svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+            svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+            svcGetInfo(&sb, InfoType_StackRegionAddress, CUR_PROCESS_HANDLE, 0);
+            svcGetInfo(&ss, InfoType_StackRegionSize, CUR_PROCESS_HANDLE, 0);
+            svcGetInfo(&hs, InfoType_HeapRegionSize, CUR_PROCESS_HANDLE, 0);
+            note(" | memory %#lx used of %#lx, stack region %#lx+%#lx, heap region %#lx",
+                 (unsigned long)used, (unsigned long)total, (unsigned long)sb, (unsigned long)ss, (unsigned long)hs);
+        }
         if (const uintptr_t at = alias_range(len)) {
             note(" | %#zx reserved in the alias region at %#lx", len, (unsigned long)at);
             regions.push_back({ at, len, nullptr, true, std::vector<bool>(len / PAGE), {} });
