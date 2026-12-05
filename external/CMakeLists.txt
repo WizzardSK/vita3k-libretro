@@ -292,7 +292,17 @@ target_include_directories(vma INTERFACE
 if(ANDROID)
 	set(USE_STATIC_ANDROID_FFMPEG ON)
 endif()
-add_subdirectory(ffmpeg)
+if(NINTENDO_SWITCH2)
+	# Switch 2: no prebuilt; vita3k/libretro/switch2/build-ffmpeg.sh built it
+	# into FFMPEG_SWITCH2_DIR with the configuration of the prebuilts
+	add_library(ffmpeg INTERFACE)
+	target_include_directories(ffmpeg INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/include")
+	foreach(l avformat avcodec swscale avutil avfilter swresample)
+		target_link_libraries(ffmpeg INTERFACE "${FFMPEG_SWITCH2_DIR}/lib/lib${l}.a")
+	endforeach()
+else()
+	add_subdirectory(ffmpeg)
+endif()
 if(MINGW)
 	# libavutil needs bcrypt; Boost.Filesystem used to pull it in
 	target_link_libraries(ffmpeg INTERFACE bcrypt)
