@@ -161,6 +161,10 @@ endif()
 if(NINTENDO_SWITCH2)
 	add_compile_options("SHELL:-include ${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/compat.h")
 	include_directories(BEFORE SYSTEM "${CMAKE_SOURCE_DIR}/vita3k/libretro/switch2/include")
+	# the static libraries reference each other in circles (renderer
+	# calls into app, which links before it): one group, searched until
+	# nothing more resolves
+	set(CMAKE_CXX_CREATE_SHARED_LIBRARY "<CMAKE_CXX_COMPILER> <CMAKE_SHARED_LIBRARY_CXX_FLAGS> <LANGUAGE_COMPILE_FLAGS> <LINK_FLAGS> <CMAKE_SHARED_LIBRARY_CREATE_CXX_FLAGS> <SONAME_FLAG><TARGET_SONAME> -o <TARGET> <OBJECTS> -Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group")
 endif()
 
 add_subdirectory(external)

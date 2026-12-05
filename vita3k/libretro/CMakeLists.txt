@@ -88,7 +88,11 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/embed_system_files.cmake)
 vita3k_libretro_embed_files(${CMAKE_CURRENT_BINARY_DIR}/libretro_bundled_files.cpp)
 target_sources(vita3k_libretro PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/libretro_bundled_files.cpp)
 if(NINTENDO_SWITCH2)
-	target_sources(vita3k_libretro PRIVATE switch2/switch2_mman.cpp)
+	target_sources(vita3k_libretro PRIVATE switch2/switch2_mman.cpp switch2/switch2_posix.cpp)
+	# the NRO's file name: libounce loads only a library whose DT_SONAME
+	# is it
+	set_target_properties(vita3k_libretro PROPERTIES NO_SONAME ON)
+	target_link_options(vita3k_libretro PRIVATE "LINKER:-soname,vita3k_libretro_libounce.nro")
 endif()
 
 # libretro_lazy_pkg.cpp decrypts the PKG layer itself, with OpenSSL; on macOS
