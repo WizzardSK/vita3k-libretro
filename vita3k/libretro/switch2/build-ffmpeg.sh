@@ -11,7 +11,7 @@ git clone -q --depth 1 -b n7.1 https://github.com/FFmpeg/FFmpeg.git "$SRC/ffmpeg
 cd "$SRC/ffmpeg"
 ./configure --prefix="$PREFIX" \
 	--enable-cross-compile --cross-prefix=aarch64-none-elf- --arch=aarch64 --target-os=none \
-	--extra-cflags="$CFLAGS $CPPFLAGS -fPIC -D__SWITCH__ -D__SWITCH2__" --extra-ldflags="$LDFLAGS" --extra-libs="$LIBS" \
+	--extra-cflags="$CFLAGS $CPPFLAGS -fPIC -fvisibility=hidden -D__SWITCH__ -D__SWITCH2__" --extra-ldflags="$LDFLAGS" --extra-libs="$LIBS" \
 	--enable-pic --enable-static --disable-shared --disable-doc --disable-programs \
 	--disable-autodetect --disable-network --disable-debug --enable-pthreads \
 	--disable-everything \
