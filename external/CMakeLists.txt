@@ -611,7 +611,8 @@ endif()
 # Use XDG desktop portals on Linux
 set(NFD_PORTAL ON)
 
-if(NOT ANDROID)
+# (not on the Switch 2: no desktop, no dbus)
+if(NOT ANDROID AND NOT NINTENDO_SWITCH2)
 	# nativefiledialog-extended
 	add_subdirectory(nativefiledialog-extended)
 
