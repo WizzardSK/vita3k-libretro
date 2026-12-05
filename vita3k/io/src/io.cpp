@@ -621,9 +621,16 @@ int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &v
         return IO_ERROR_UNK();
 #endif
 
+#ifdef __SWITCH2__
+    // newlib: the times are st_atim etc. (no st_atime macros at this point)
+    last_access_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_atim.tv_sec) * VITA_CLOCKS_PER_SEC;
+    creation_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_ctim.tv_sec) * VITA_CLOCKS_PER_SEC;
+    last_modification_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_mtim.tv_sec) * VITA_CLOCKS_PER_SEC;
+#else
     last_access_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_atime) * VITA_CLOCKS_PER_SEC;
     creation_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_ctime) * VITA_CLOCKS_PER_SEC;
     last_modification_time_ticks = RTC_OFFSET + static_cast<uint64_t>(sb.st_mtime) * VITA_CLOCKS_PER_SEC;
+#endif
 
 #ifndef _WIN32
 #undef st_atime

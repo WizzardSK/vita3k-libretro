@@ -13,11 +13,6 @@
 #define fstat64 fstat
 #define lstat64 lstat
 
-/* newlib names the timestamps of struct stat st_atim etc. only */
-#define st_atime st_atim.tv_sec
-#define st_mtime st_mtim.tv_sec
-#define st_ctime st_ctim.tv_sec
-
 /* newlib's struct tm has no UTC offset: times are UTC */
 #define tm_gmtoff tm_isdst * 0
 
