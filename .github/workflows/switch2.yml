@@ -20,7 +20,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ffmpeg-switch2
-          key: ffmpeg-switch2-${{ hashFiles('vita3k/libretro/switch2/build-ffmpeg.sh') }}
+          key: deps-switch2-${{ hashFiles('vita3k/libretro/switch2/build-*.sh') }}
       - name: Build
         run: |
           docker run --rm --user root -v "$PWD":/src -w /src reallibretroretroarch/libretro-build-libounce-devkitpro bash -c '
@@ -32,7 +32,8 @@ jobs:
             grep -rlE "virtmemFindStack|virtmemReserve|svcMapMemory\\b" $DEVKITPRO/libounce/include | head; grep -rhE "^(Result|void\\*|VirtmemReservation\\*) (virtmem[A-Za-z]*|svcMapMemory|svcUnmapMemory|svcSetHeapSize|svcMapPhysicalMemory)\\(" $DEVKITPRO/libounce/include | head -20
             grep -n "NINTENDO_SWITCH2\\|CMAKE_SYSTEM_NAME" $DEVKITPRO/libounce/cmake/Switch2.cmake | head
             sh vita3k/libretro/switch2/build-ffmpeg.sh /src/ffmpeg-switch2 || exit 1
-            cmake -S . -B build -DFFMPEG_SWITCH2_DIR=/src/ffmpeg-switch2 -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DUSE_LTO=NEVER -DVITA3K_FORCE_CUSTOM_BOOST=ON -DLIBRETRO_SUFFIX=_libounce > cfg.log 2>&1; rc=$?
+            sh vita3k/libretro/switch2/build-openssl.sh /src/ffmpeg-switch2/openssl || exit 1
+            cmake -S . -B build -DFFMPEG_SWITCH2_DIR=/src/ffmpeg-switch2 -DOPENSSL_ROOT_DIR=/src/ffmpeg-switch2/openssl -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_INCLUDE_DIR=/src/ffmpeg-switch2/openssl/include -DOPENSSL_CRYPTO_LIBRARY=/src/ffmpeg-switch2/openssl/lib/libcrypto.a -DOPENSSL_SSL_LIBRARY=/src/ffmpeg-switch2/openssl/lib/libssl.a -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/libounce/cmake/Switch2.cmake -DOUNCE_SHARED=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_LIBRETRO=ON -DUSE_LTO=NEVER -DVITA3K_FORCE_CUSTOM_BOOST=ON -DLIBRETRO_SUFFIX=_libounce > cfg.log 2>&1; rc=$?
             grep -E "CMake (Error|Warning)|error" -A6 cfg.log | head -80
             [ $rc = 0 ] || { tail -60 cfg.log; exit $rc; }
             ninja -C build -k 0 vita3k_libretro > make.log 2>&1; rc=$?
