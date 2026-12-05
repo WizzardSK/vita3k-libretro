@@ -12,7 +12,9 @@
 #include <switch.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <cstdarg>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -42,6 +44,25 @@ struct Block {
 };
 
 std::mutex lock;
+
+} // namespace
+
+// what the last reservation and failed commit did, for Vita3K's error line
+extern "C" char switch2_mman_status[512];
+char switch2_mman_status[512];
+
+namespace {
+
+void note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void note(const char *fmt, ...) {
+    const size_t at = strnlen(switch2_mman_status, sizeof(switch2_mman_status));
+    if (at + 2 >= sizeof(switch2_mman_status))
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(switch2_mman_status + at, sizeof(switch2_mman_status) - at, fmt, ap);
+    va_end(ap);
+}
 std::vector<Region> regions;
 std::vector<Block> blocks;
 
@@ -66,8 +87,11 @@ bool commit(Region &r, size_t first, size_t last) {
         const size_t size = (q - p) * PAGE;
         const uintptr_t at = r.base + p * PAGE;
         if (r.physical) {
-            if (R_FAILED(svcMapPhysicalMemory(reinterpret_cast<void *>(at), size)))
+            const Result rc = svcMapPhysicalMemory(reinterpret_cast<void *>(at), size);
+            if (R_FAILED(rc)) {
+                note(" | MapPhysicalMemory(%#lx, %#zx) = %#x", (unsigned long)at, size, rc);
                 return false;
+            }
             memset(reinterpret_cast<void *>(at), 0, size);
             r.runs.push_back({ at, nullptr, size });
             for (size_t i = p; i < q; i++)
@@ -76,11 +100,15 @@ bool commit(Region &r, size_t first, size_t last) {
             continue;
         }
         void *src = aligned_alloc(PAGE, size);
-        if (!src)
+        if (!src) {
+            note(" | heap %#zx: none", size);
             return false;
+        }
         memset(src, 0, size);
         const uintptr_t dst = r.base + p * PAGE;
-        if (R_FAILED(svcMapMemory(reinterpret_cast<void *>(dst), src, size))) {
+        const Result rc = svcMapMemory(reinterpret_cast<void *>(dst), src, size);
+        if (R_FAILED(rc)) {
+            note(" | MapMemory(%#lx, %#zx) = %#x", (unsigned long)dst, size, rc);
             free(src);
             return false;
         }
@@ -97,8 +125,10 @@ bool commit(Region &r, size_t first, size_t last) {
 uintptr_t alias_range(size_t len) {
     u64 base = 0, size = 0;
     if (R_FAILED(svcGetInfo(&base, InfoType_AliasRegionAddress, CUR_PROCESS_HANDLE, 0)) ||
-        R_FAILED(svcGetInfo(&size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0)) || size < len)
+        R_FAILED(svcGetInfo(&size, InfoType_AliasRegionSize, CUR_PROCESS_HANDLE, 0)) || size < len) {
+        note(" | alias region %#lx+%#lx too small", (unsigned long)base, (unsigned long)size);
         return 0;
+    }
     const u64 align = 0x200000;
     u64 at = (base + align - 1) & ~(align - 1);
     while (at + len <= base + size) {
@@ -124,8 +154,11 @@ uintptr_t alias_range(size_t len) {
             }
         if (!free_range)
             continue;
-        if (R_FAILED(svcMapPhysicalMemory(reinterpret_cast<void *>(at), PAGE)))
+        const Result rc = svcMapPhysicalMemory(reinterpret_cast<void *>(at), PAGE);
+        if (R_FAILED(rc)) {
+            note(" | alias probe at %#lx = %#x", (unsigned long)at, rc);
             return 0;
+        }
         svcUnmapPhysicalMemory(reinterpret_cast<void *>(at), PAGE);
         return at;
     }
@@ -147,6 +180,7 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
     std::lock_guard<std::mutex> guard(lock);
     if (prot == PROT_NONE) {
         if (const uintptr_t at = alias_range(len)) {
+            note(" | %#zx reserved in the alias region at %#lx", len, (unsigned long)at);
             regions.push_back({ at, len, nullptr, true, std::vector<bool>(len / PAGE), {} });
             return reinterpret_cast<void *>(at);
         }
@@ -155,9 +189,11 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
         VirtmemReservation *rv = base ? virtmemAddReservation(base, len) : nullptr;
         virtmemUnlock();
         if (!rv) {
+            note(" | %#zx: no room in the stack region", len);
             errno = ENOMEM;
             return MAP_FAILED;
         }
+        note(" | %#zx reserved in the stack region at %p", len, base);
         regions.push_back({ reinterpret_cast<uintptr_t>(base), len, rv, false, std::vector<bool>(len / PAGE), {} });
         return base;
     }

@@ -17,6 +17,9 @@
 
 #include <mem/functions.h>
 #include <mem/state.h>
+#ifdef __SWITCH2__
+extern "C" char switch2_mman_status[512];
+#endif
 
 #include <util/align.h>
 #include <util/log.h>
@@ -97,7 +100,11 @@ bool init(MemState &state, const bool use_page_table) {
     // preferred_address is only a hint for mmap, if it can't use it, the kernel will choose itself the address
     state.memory = Memory(static_cast<uint8_t *>(mmap(preferred_address, TOTAL_MEM_SIZE, prot, flags, fd, offset)), delete_memory);
     if (state.memory.get() == MAP_FAILED) {
+#ifdef __SWITCH2__
+        LOG_CRITICAL("mmap failed {}{}", get_error_msg(), switch2_mman_status);
+#else
         LOG_CRITICAL("mmap failed {}", get_error_msg());
+#endif
         return false;
     }
 #endif
@@ -183,7 +190,11 @@ static Address alloc_inner(MemState &state, uint32_t start_page, uint32_t page_c
     LOG_CRITICAL_IF(!ret, "VirtualAlloc failed: {}", get_error_msg());
 #else
     const int ret = mprotect(commit_ptr, commit_size, PROT_READ | PROT_WRITE);
+#ifdef __SWITCH2__
+    LOG_CRITICAL_IF(ret == -1, "mprotect failed: {} (committing {:#x} bytes at {:#x}){}", get_error_msg(), commit_size, commit_start, switch2_mman_status);
+#else
     LOG_CRITICAL_IF(ret == -1, "mprotect failed: {}", get_error_msg());
+#endif
 #endif
     std::memset(&state.memory[addr], 0, size);
 
