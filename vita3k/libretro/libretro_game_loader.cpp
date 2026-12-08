@@ -28,7 +28,6 @@
 #include <io/vfs.h>
 #include <kernel/state.h>
 #include <modules/module_parent.h>
-#include <modules/sysmem_state.h>
 #include <util/fs.h>
 #include <util/log.h>
 #include <util/tracy.h>
