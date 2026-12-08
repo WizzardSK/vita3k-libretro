@@ -1,6 +1,6 @@
 # Vita3K libretro core
 
-A [libretro](https://www.libretro.com/) core of [Vita3K](https://github.com/Vita3K/Vita3K), the experimental PlayStation Vita emulator, for RetroArch and other libretro frontends. It is built on upstream Vita3K and on [danprice142's libretro port](https://github.com/danprice142/Vita3K-libretro). The core is currently on Vita3K v0.2.1 build 4123, commit a5aa96572 of 5 October 2026.
+A [libretro](https://www.libretro.com/) core of [Vita3K](https://github.com/Vita3K/Vita3K), the experimental PlayStation Vita emulator, for RetroArch and other libretro frontends. It is built on upstream Vita3K and on [danprice142's libretro port](https://github.com/danprice142/Vita3K-libretro). The core is currently on Vita3K v0.2.1 build 4549, commit 7babe8b2c of 9 December 2026.
 
 This repository is the core only: the standalone Vita3K (its Qt interface, updater and Android app) is not part of it. For that, and for compatibility lists, see [Vita3K](https://vita3k.org/).
 
@@ -70,7 +70,9 @@ cmake --build build/linux-ninja-clang --config Release --target vita3k_libretro
 
 ## Updating from upstream
 
-Upstream Vita3K is merged in as it is. `upstream.version` holds the build number and commit of the upstream the core is built on, which is the core's version ("v0.2.1 4123"); update it with every merge (`git rev-list --count` and `git rev-parse --short=9` of the merged upstream commit), along with `display_version` in `vita3k_libretro.info` and the version named at the top of this file. One rule for the merge itself: the paths in `.upstream-excluded` (the standalone app's parts) were deleted on purpose and stay deleted. Right after merging, run `git rm -r -q --ignore-unmatch --pathspec-from-file=.upstream-excluded`, and never resolve a conflict on one of those paths by restoring the file.
+Upstream is merged in full, not commit by commit, when it has something worth taking (a release, compatibility fixes), and not on a schedule. Each merge is built on a test branch and tested before it reaches the `libretro` branch, as an upstream change can break the libretro side of the core even when it builds.
+
+Upstream Vita3K is merged in as it is. `upstream.version` holds the build number and commit of the upstream the core is built on, which is the core's version ("v0.2.1 4549"); update it with every merge (`git rev-list --count` and `git rev-parse --short=9` of the merged upstream commit), along with `display_version` in `vita3k_libretro.info` and the version named at the top of this file. One rule for the merge itself: the paths in `.upstream-excluded` (the standalone app's parts) were deleted on purpose and stay deleted. Right after merging, run `git rm -r -q --ignore-unmatch --pathspec-from-file=.upstream-excluded`, and never resolve a conflict on one of those paths by restoring the file.
 
 ## License
 
