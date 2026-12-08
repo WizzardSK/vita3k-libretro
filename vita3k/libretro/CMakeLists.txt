@@ -23,6 +23,7 @@ target_link_libraries(vita3k_libretro PRIVATE
 	app
 	audio
 	camera
+	cheat
 	config
 	ctrl
 	compat

@@ -662,6 +662,9 @@ void apply_renderer_config(EmuEnvState &emuenv) {
         r.set_turbo_mode(emuenv.cfg.turbo_mode);
 #endif
     emuenv.display.vblank_rate = cc.vblank_rate;
+#ifdef BUILD_LIBRETRO
+    emuenv.display.fps_hack = cc.fps_hack;
+#endif
 
     if (!emuenv.overlay_manager)
         emuenv.overlay_manager = std::make_unique<overlay::display_manager>();
@@ -755,6 +758,9 @@ void apply_runtime_settings(EmuEnvState &emuenv) {
         r.set_turbo_mode(emuenv.cfg.turbo_mode);
 #endif
     emuenv.display.vblank_rate = cc.vblank_rate;
+#ifdef BUILD_LIBRETRO
+    emuenv.display.fps_hack = cc.fps_hack;
+#endif
     r.sys_date_format = cc.sys_date_format;
     r.sys_lang = cc.sys_lang;
     r.sys_button = cc.sys_button;

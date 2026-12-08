@@ -33,6 +33,12 @@ static SceInt32 display_wait(EmuEnvState &emuenv, SceUID thread_id, SceUInt32 vc
     if (vcount < 1 || vcount > 0xFFFF)
         return SCE_DISPLAY_ERROR_INVALID_VALUE;
     const ThreadStateRef thread = emuenv.kernel.get_thread(thread_id);
+#ifdef BUILD_LIBRETRO
+    if (emuenv.display.fps_hack)
+        // a game can use a vcount of 2 to render as 30fps
+        // thus doing this can allow some games to run at 60fps
+        vcount = 1;
+#endif
 
     // A wait for the set framebuffer ends vcount - 1 vblanks after the one the framebuffer is shown from
     const SceInt32 result = is_since_setbuf

@@ -49,6 +49,7 @@
 #include <mem/functions.h>
 #include <renderer/frame_host.h>
 #include <renderer/functions.h>
+#include <renderer/gl/functions.h>
 #include <renderer/gl/state.h>
 #include <renderer/shaders.h>
 #include <renderer/state.h>
@@ -1851,7 +1852,7 @@ static void request_guest_shutdown(EmuEnvState &emuenv, const char *reason) {
         gxm::shutdown(emuenv);
     } else {
         emuenv.display.abort = true;
-        emuenv.gxm.display_queue.abort();
+        emuenv.gxm.display_queue.exit = true;
     }
 
     emuenv.kernel.exit_delete_all_threads();
@@ -1868,7 +1869,7 @@ static void request_guest_shutdown(EmuEnvState &emuenv, const char *reason) {
             std::lock_guard<std::mutex> lock(emuenv.kernel.mutex);
             for (auto &[id, thread] : emuenv.kernel.threads) {
                 lr_log(RETRO_LOG_WARN, "Guest shutdown (%s): force-terminating stuck thread '%s' (id=%d)\n",
-                    shutdown_reason, thread->name.c_str(), id);
+                    shutdown_reason, thread->name, id);
                 thread->exit_delete(false);
                 forced_count++;
             }
@@ -1893,14 +1894,6 @@ static void request_guest_shutdown(EmuEnvState &emuenv, const char *reason) {
         "Guest shutdown (%s): guest thread count after wait=%zu\n",
         shutdown_reason,
         guest_thread_count_after);
-
-    // GXM's display thread joined, as GxmState::deinit does at the end of
-    // upstream's shutdown_app_runtime: only aborted, it was still joinable
-    // when EmuEnvState was freed and std::thread's destructor ended RetroArch
-    // at close (sco, tombstone_13)
-    if (emuenv.gxm.display_host_thread.joinable())
-        emuenv.gxm.display_host_thread.join();
-    lr_log(RETRO_LOG_INFO, "Guest shutdown (%s): gxm display thread joined\n", shutdown_reason);
 
     {
         std::lock_guard<std::mutex> lock(libretro.rendered_frame_mutex);
@@ -3473,16 +3466,27 @@ RETRO_API void retro_run(void) {
         auto *gl_state = dynamic_cast<renderer::gl::GLState *>(emuenv.renderer.get());
         if (gl_state && frame.base) {
             SceFVector2 tex_size;
+            SceGxmColorFormat color_format;
             surface_tex = gl_state->surface_cache.sourcing_color_surface_for_presentation(
                 frame.base, frame.image_size.x, frame.image_size.y, frame.pitch,
-                uvs, gl_state->res_multiplier, tex_size);
+                uvs, gl_state->res_multiplier, tex_size, color_format);
             if (surface_tex) {
                 width = static_cast<uint32_t>(frame.image_size.x * gl_state->res_multiplier);
                 height = static_cast<uint32_t>(frame.image_size.y * gl_state->res_multiplier);
 
-                const GLint standard_swizzle[4] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA };
+                // read the surface back in the A8B8G8R8 order of the display,
+                // as upstream's GL render_frame does
+                const GLint *surface_swizzle = renderer::gl::color::translate_swizzle(color_format);
+                GLint display_swizzle[4];
+                for (int i = 0; i < 4; i++) {
+                    display_swizzle[i] = GL_ZERO;
+                    for (int j = 0; j < 4; j++) {
+                        if (surface_swizzle[j] == GL_RED + i)
+                            display_swizzle[i] = GL_RED + j;
+                    }
+                }
                 glBindTexture(GL_TEXTURE_2D, surface_tex);
-                glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, standard_swizzle);
+                glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, display_swizzle);
                 glBindTexture(GL_TEXTURE_2D, 0);
             }
         }
@@ -3694,7 +3698,6 @@ static void apply_config_changes() {
     cfg.audio_volume = cfg.current_config.audio_volume;
     cfg.ngs_enable = cfg.current_config.ngs_enable;
     cfg.pstv_mode = cfg.current_config.pstv_mode;
-    cfg.fps_hack = cfg.current_config.fps_hack;
     cfg.file_loading_delay = cfg.current_config.file_loading_delay;
     cfg.psn_signed_in = cfg.current_config.psn_signed_in;
     
@@ -3737,7 +3740,7 @@ static void apply_config_changes() {
     lr_log(RETRO_LOG_INFO, "  Resolution: %.1fx\n", cfg.resolution_multiplier);
     lr_log(RETRO_LOG_INFO, "  Disable Surface Sync: %s\n", cfg.disable_surface_sync ? "on" : "off");
     lr_log(RETRO_LOG_INFO, "  Disable Mask Bit: %s\n", cfg.current_config.disable_mask_bit ? "on" : "off");
-    lr_log(RETRO_LOG_INFO, "  FPS Hack: %s\n", cfg.fps_hack ? "enabled" : "disabled");
+    lr_log(RETRO_LOG_INFO, "  FPS Hack: %s\n", cfg.current_config.fps_hack ? "enabled" : "disabled");
     lr_log(RETRO_LOG_INFO, "  Memory Mapping: %s\n", cfg.memory_mapping.c_str());
     lr_log(RETRO_LOG_INFO, "  CPU Opt: %s\n", cfg.cpu_opt ? "enabled" : "disabled");
     lr_log(RETRO_LOG_INFO, "  Audio Volume: %d%%\n", cfg.audio_volume);

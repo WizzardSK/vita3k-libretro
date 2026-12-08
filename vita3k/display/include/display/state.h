@@ -71,6 +71,10 @@ struct DisplayState {
     // The vblank the last set framebuffer is shown from, the current one for an immediate set and the
     // next one for a set for the next frame
     std::atomic<uint64_t> last_setframe_vblank_count = 0;
+#ifdef BUILD_LIBRETRO
+    // The core option FPS Hack: a game that waits 2 vblanks a frame runs at 60 fps
+    bool fps_hack = false;
+#endif
 
     void deinit(KernelState &kernel);
 };

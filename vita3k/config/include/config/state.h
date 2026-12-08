@@ -96,6 +96,10 @@ struct Config {
         bool export_textures = false;
         bool export_as_png = false;
         int vblank_rate = 60;
+#ifdef BUILD_LIBRETRO
+        // The core option FPS Hack: every display wait is for one vblank
+        bool fps_hack = false;
+#endif
         bool shader_cache = true;
         bool spirv_shader = false;
         bool texture_cache = true;
