@@ -16,11 +16,15 @@
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #pragma once
+#include <array>
+#include <deque>
 
 #include <renderer/texture_cache.h>
 #include <renderer/types.h>
 #include <shader/uniform_block.h>
 #include <vkutil/objects.h>
+
+#include <vulkan/vulkan.hpp>
 
 struct MemState;
 
@@ -79,7 +83,7 @@ struct VKTextureCache : public TextureCache {
     void upload_texture_impl(SceGxmTextureBaseFormat base_format, uint32_t width, uint32_t height, uint32_t mip_index, const void *pixels, int face, uint32_t pixels_per_stride) override;
     void upload_done() override;
 
-    void configure_sampler(size_t index, const SceGxmTexture &texture, bool no_linear) override;
+    void configure_sampler(size_t index, const SceGxmTexture &texture, bool no_linear, bool has_mipmaps) override;
 
     void import_configure_impl(SceGxmTextureBaseFormat base_format, uint32_t width, uint32_t height, bool is_srgb, uint16_t nb_components, uint16_t mipcount, bool swap_rb) override;
 
@@ -102,7 +106,7 @@ struct FrameObject {
     vk::CommandPool prerender_pool;
 
     std::vector<vk::Fence> rendered_fences;
-    // equals to context.frame_timestamp when the frame object is used
+    // equals to state.frame_timestamp when the frame object is used
     uint64_t frame_timestamp;
 
     // there are at most 16 different textures for a given stage
@@ -132,7 +136,7 @@ struct MappedMemory {
     std::variant<ExternalBuffer, vkutil::Buffer> buffer_impl;
     vk::Buffer buffer;
     uint32_t size;
-    uint64_t buffer_address;
+    vk::DeviceAddress buffer_address;
 };
 
 enum struct BufferType {
@@ -239,7 +243,6 @@ struct VKContext : public renderer::Context {
 
     MemState &mem;
 
-    uint64_t frame_timestamp = 1;
     uint64_t scene_timestamp = 1;
     // Unlike scene_timestamp, recording splits do not advance the logical GXM scene.
     uint64_t gxm_scene_id = 0;
@@ -268,6 +271,39 @@ struct VKContext : public renderer::Context {
     shader::RenderFragUniformBlockExtended curr_frag_ublock;
 
     // scratch memory to contain the constructed render info uniform before copying it
+    // indices rebased on the draw's smallest index before being copied (draw, copy path)
+    std::vector<uint8_t> rebased_indices;
+
+    // RPCS3-style ring tracking: the heads of the rings at each submission, released once
+    // its fence has signaled so that the rings never overwrite data the GPU has not read yet
+    struct PendingSubmission {
+        vk::Fence fence;
+        std::array<uint64_t, 6> heads;
+    };
+    std::deque<PendingSubmission> pending_submissions;
+    // the info uniform blocks are reused while they do not change, but a block a submission uses must be
+    // allocated after the head the previous submission recorded, or its completion would release it
+    bool info_blocks_stale = true;
+    // releases the pending submissions whose fences are about to be reset
+    void release_completed_submissions(const std::vector<vk::Fence> &fences);
+    std::array<vkutil::RingBuffer *, 6> rings() {
+        return { &vertex_stream_ring_buffer, &index_stream_ring_buffer, &vertex_uniform_stream_ring_buffer,
+            &fragment_uniform_stream_ring_buffer, &vertex_info_uniform_buffer, &fragment_info_uniform_buffer };
+    }
+    std::array<uint64_t, 6> ring_heads() {
+        std::array<uint64_t, 6> heads;
+        const auto all = rings();
+        for (size_t i = 0; i < all.size(); i++)
+            heads[i] = all[i]->get_head();
+        return heads;
+    }
+    void release_rings(const std::array<uint64_t, 6> &heads) {
+        const auto all = rings();
+        for (size_t i = 0; i < all.size(); i++)
+            all[i]->release_until(heads[i]);
+    }
+    // waits for the oldest pending submission and releases its ring data; false if none is pending
+    bool wait_oldest_submission();
     uint8_t shader_info_temp[std::max(shader::RenderVertUniformBlockExtended::get_max_size(), shader::RenderFragUniformBlockExtended::get_max_size())];
 
     // used to implement the Visibility Buffer
@@ -343,12 +379,6 @@ struct VKContext : public renderer::Context {
     // only useful if shader interlock is enabled, to know if we need to transition
     bool last_draw_was_framebuffer_fetch;
 
-    // only used if memory mapping is enabled
-    std::mutex new_frame_mutex;
-    std::condition_variable new_frame_condv;
-    std::thread gpu_request_wait_thread;
-    uint64_t last_frame_waited = 0;
-
     explicit VKContext(VKState &state, MemState &mem);
     // TODO: properly destroy the context
     ~VKContext() override;
@@ -363,9 +393,6 @@ struct VKContext : public renderer::Context {
 
     // check (when the render target has macroblock set) if we are drawing to another block
     void check_for_macroblock_change(bool is_draw);
-
-private:
-    void wait_thread_function(const MemState &mem);
 };
 
 struct VKRenderTarget : public renderer::RenderTarget {

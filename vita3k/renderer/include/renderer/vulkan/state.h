@@ -51,6 +51,9 @@ struct Viewport {
 struct VKState : public renderer::State {
     MemState *mem;
 
+    // every live context, they all use the fences of the frames
+    std::vector<VKContext *> contexts;
+
     // 0 = automatic, > 0 = order in instance.enumeratePhysicalDevices
     int gpu_idx;
 
@@ -95,6 +98,8 @@ struct VKState : public renderer::State {
 
     // objects for which one copy is needed for every frame being rendered at the same time
     std::array<FrameObject, MAX_FRAMES_RENDERING> frames;
+    // shared by all the contexts, like the frame objects
+    uint64_t frame_timestamp = 1;
     // start at 1 because last_frame_waited is set to 0
     int current_frame_idx = 1;
 
@@ -111,11 +116,17 @@ struct VKState : public renderer::State {
 
     // queue where we put requests that need to wait for the GPU
     Queue<WaitThreadRequest> request_queue;
+    // only used if memory mapping is enabled, one thread for all the contexts as they share the queue
+    std::thread gpu_request_wait_thread;
+    std::mutex new_frame_mutex;
+    std::condition_variable new_frame_condv;
+    uint64_t last_frame_waited = 0;
 
     vkutil::Image default_image;
     vkutil::Buffer default_buffer;
 
     bool support_fsr = false;
+    bool support_unclamped_depth = false;
     // support for the VK_KHR_uniform_buffer_standard_layout extension, needed for memory mapping and texture viewport
     bool support_standard_layout = false;
     bool support_rasterized_order_access = false;
@@ -146,6 +157,7 @@ struct VKState : public renderer::State {
     bool create(std::unique_ptr<renderer::State> &state, const Config &config);
     void late_init(const Config &cfg, const std::string_view game_id, MemState &mem) override;
     void cleanup() override;
+    void wait_thread_function(const MemState &mem);
 
     TextureCache *get_texture_cache() override {
         return &texture_cache;
@@ -168,7 +180,7 @@ struct VKState : public renderer::State {
     // return the matching buffer and offset for the memory location
     std::tuple<vk::Buffer, uint32_t> get_matching_mapping(const Ptr<void> address);
     // return the GPU buffer device address matching this one
-    uint64_t get_matching_device_address(const Address address);
+    uintptr_t get_matching_device_address(const Address address);
 #if defined(__ANDROID__) && !defined(BUILD_LIBRETRO)
     bool support_custom_drivers() override;
     void set_turbo_mode(bool set) override;

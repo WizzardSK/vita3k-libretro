@@ -26,6 +26,8 @@
 #include <touch/functions.h>
 #include <util/log.h>
 
+#include <algorithm>
+
 #ifdef BUILD_LIBRETRO
 #include <libretro_input_state.h>
 // The keyboard reaches the game through RetroArch's pad (libretro_input_state),
@@ -44,6 +46,53 @@ SceCtrlExternalInputMode get_type_of_controller(CtrlState &state, int port) {
 void refresh_controllers(CtrlState &state, EmuEnvState &emuenv) {
 }
 
+// The pad as RetroArch reports it, in place of the standalone's keyboard and SDL controllers
+static void retrieve_ctrl_data(EmuEnvState &emuenv, int port, bool is_v2, bool negative, bool from_ext, SceUInt32 &buttons, SceUInt8 &lx, SceUInt8 &ly, SceUInt8 &rx, SceUInt8 &ry) {
+    CtrlState &state = emuenv.ctrl;
+    buttons = 0;
+    lx = ly = rx = ry = 0x80;
+
+    // While one of Vita3K's overlays takes the pad (a system dialog), the
+    // game sees none of it, as in the standalone
+    if (!state.overlay_input_intercepted.load(std::memory_order_relaxed) && !emuenv.drop_inputs) {
+        auto &inp = libretro_input_state();
+        std::lock_guard<std::mutex> lock(inp.mutex);
+        int lr_port = (port == 0) ? 0 : (port - 1);
+        if (lr_port < 0 || lr_port >= (int)LIBRETRO_MAX_PORTS)
+            lr_port = 0;
+
+        if (!emuenv.cfg.current_config.pstv_mode) {
+            for (uint32_t p = 0; p < LIBRETRO_MAX_PORTS; p++)
+                buttons |= inp.ports[p].buttons;
+            lr_port = 0;
+        } else {
+            buttons = inp.ports[lr_port].buttons;
+        }
+        lx = inp.ports[lr_port].lx;
+        ly = inp.ports[lr_port].ly;
+        rx = inp.ports[lr_port].rx;
+        ry = inp.ports[lr_port].ry;
+
+        // Mask ext-only buttons in non-ext/non-v2 mode.
+        if (!is_v2 && !from_ext)
+            buttons &= ~(uint32_t)(SCE_CTRL_L1 | SCE_CTRL_R1 | SCE_CTRL_L3 | SCE_CTRL_R3);
+
+        SceCtrlPadInputMode mode = from_ext ? state.input_mode_ext : state.input_mode;
+        if (mode == SCE_CTRL_MODE_DIGITAL)
+            lx = ly = rx = ry = 0x80;
+    }
+
+    if (negative)
+        buttons ^= ~0u;
+}
+
+SceUInt32 ctrl_peek_buttons(EmuEnvState &emuenv, int port) {
+    SceUInt32 buttons = 0;
+    SceUInt8 lx, ly, rx, ry;
+    retrieve_ctrl_data(emuenv, port, false, false, false, buttons, lx, ly, rx, ry);
+    return buttons;
+}
+
 int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2 *pData, SceUInt32 count, bool negative, bool is_peek, bool is_v2, bool from_ext) {
     if (port > 1 && !emuenv.cfg.current_config.pstv_mode) {
         const char *export_name = "sceCtrl*Buffer*";
@@ -58,78 +107,26 @@ int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2
     if (is_peek) {
         nb_returned_data = count;
     } else {
-        uint64_t vbc_before = emuenv.display.vblank_count.load();
-        if (vbc_before <= state.last_vcount[port]) {
+        const uint64_t current_vcount = emuenv.display.vblank_count.load();
+        if (current_vcount <= state.last_vcount[port]) {
             auto thread = emuenv.kernel.get_thread(thread_id);
-            wait_vblank(emuenv.display, thread, state.last_vcount[port] + 1, false);
+            wait_until_vblank(emuenv, *thread, state.last_vcount[port] + 1, false);
         }
         uint64_t vblank_count = emuenv.display.vblank_count.load();
-        nb_returned_data = std::min<int32_t>(count, vblank_count - state.last_vcount[port]);
+        nb_returned_data = static_cast<int>(std::min<uint64_t>(count, vblank_count - state.last_vcount[port]));
         state.last_vcount[port] = vblank_count;
     }
 
     std::chrono::time_point<std::chrono::steady_clock> ts = std::chrono::steady_clock::now();
     uint64_t timestamp = std::chrono::duration_cast<std::chrono::microseconds>(ts.time_since_epoch()).count();
     pData->timeStamp = timestamp;
+    retrieve_ctrl_data(emuenv, port, is_v2, negative, from_ext, pData->buttons, pData->lx, pData->ly, pData->rx, pData->ry);
 
-    // While one of Vita3K's overlays takes the pad (a system dialog), the
-    // game sees none of it, as in the standalone's ctrl_get
-    if (state.overlay_input_intercepted.load(std::memory_order_relaxed)) {
-        pData->lx = pData->ly = pData->rx = pData->ry = 0x80;
-        if (negative)
-            pData->buttons ^= ~0u;
-        for (int i = 1; i < nb_returned_data; i++) {
-            memcpy(&pData[i], &pData[0], sizeof(SceCtrlData2));
-            pData[i].timeStamp -= i * 16667ULL;
-        }
-        return nb_returned_data;
-    }
-
-    {
-        auto &inp = libretro_input_state();
-        std::lock_guard<std::mutex> lock(inp.mutex);
-        int lr_port = (port == 0) ? 0 : (port - 1);
-        if (lr_port < 0 || lr_port >= (int)LIBRETRO_MAX_PORTS)
-            lr_port = 0;
-
-        if (!emuenv.cfg.current_config.pstv_mode) {
-            uint32_t merged_buttons = 0;
-            for (uint32_t p = 0; p < LIBRETRO_MAX_PORTS; p++)
-                merged_buttons |= inp.ports[p].buttons;
-            pData->buttons = merged_buttons;
-            pData->lx = inp.ports[0].lx;
-            pData->ly = inp.ports[0].ly;
-            pData->rx = inp.ports[0].rx;
-            pData->ry = inp.ports[0].ry;
-        } else {
-            pData->buttons = inp.ports[lr_port].buttons;
-            pData->lx = inp.ports[lr_port].lx;
-            pData->ly = inp.ports[lr_port].ly;
-            pData->rx = inp.ports[lr_port].rx;
-            pData->ry = inp.ports[lr_port].ry;
-        }
-
-        // Mask ext-only buttons in non-ext/non-v2 mode.
-        if (!is_v2 && !from_ext) {
-            pData->buttons &= ~(uint32_t)(SCE_CTRL_L1 | SCE_CTRL_R1 | SCE_CTRL_L3 | SCE_CTRL_R3);
-        }
-
-    }
-
-    if (negative)
-        pData->buttons ^= ~0u;
-
-    SceCtrlPadInputMode mode = from_ext ? state.input_mode_ext : state.input_mode;
-    if (mode == SCE_CTRL_MODE_DIGITAL) {
-        pData->lx = 0x80;
-        pData->ly = 0x80;
-        pData->rx = 0x80;
-        pData->ry = 0x80;
-    }
-
+    const uint64_t vblank_rate = std::max(1, emuenv.display.active_vblank_rate.load());
+    const uint64_t vblank_period_us = (1000000ULL + vblank_rate / 2) / vblank_rate;
     for (int i = 1; i < nb_returned_data; i++) {
         memcpy(&pData[i], &pData[0], sizeof(SceCtrlData2));
-        pData[i].timeStamp -= i * 16667ULL;
+        pData[i].timeStamp -= i * vblank_period_us;
     }
 
     return nb_returned_data;
@@ -467,6 +464,13 @@ static void retrieve_ctrl_data(EmuEnvState &emuenv, int port, bool is_v2, bool n
     reset_axes();
 }
 
+SceUInt32 ctrl_peek_buttons(EmuEnvState &emuenv, int port) {
+    SceUInt32 buttons = 0;
+    SceUInt8 lx, ly, rx, ry;
+    retrieve_ctrl_data(emuenv, port, false, false, false, buttons, lx, ly, rx, ry);
+    return buttons;
+}
+
 int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2 *pData, SceUInt32 count, bool negative, bool is_peek, bool is_v2, bool from_ext) {
     if (port > 1 && !emuenv.cfg.current_config.pstv_mode) {
         const char *export_name = "sceCtrl*Buffer*";
@@ -486,10 +490,10 @@ int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2
             // sceCtrlRead is blocking, wait for the next vsync for the buffer to be updated
             auto thread = emuenv.kernel.get_thread(thread_id);
 
-            wait_vblank(emuenv.display, thread, state.last_vcount[port] + 1, false);
+            wait_until_vblank(emuenv, *thread, state.last_vcount[port] + 1, false);
         }
         uint64_t vblank_count = emuenv.display.vblank_count.load();
-        nb_returned_data = std::min<int32_t>(count, vblank_count - state.last_vcount[port]);
+        nb_returned_data = static_cast<int>(std::min<uint64_t>(count, vblank_count - state.last_vcount[port]));
         state.last_vcount[port] = vblank_count;
     }
 
@@ -498,11 +502,13 @@ int ctrl_get(const SceUID thread_id, EmuEnvState &emuenv, int port, SceCtrlData2
     pData->timeStamp = timestamp;
     retrieve_ctrl_data(emuenv, port, is_v2, negative, from_ext, pData->buttons, pData->lx, pData->ly, pData->rx, pData->ry);
 
+    // the pad is read when the app asks for it and keeps no history, so a higher vblank rate only adds copies of the same state
+    // update the timestamp, 1 vsync earlier for each copy (16 667 us at the native vblank rate)
+    const uint64_t vblank_rate = std::max(1, emuenv.display.active_vblank_rate.load());
+    const uint64_t vblank_period_us = (1000000ULL + vblank_rate / 2) / vblank_rate;
     for (int i = 1; i < nb_returned_data; i++) {
         memcpy(&pData[i], &pData[0], sizeof(SceCtrlData2));
-
-        // update the timestamp, 1 vsync = 1/60 sec = 16 667 us earlier
-        pData[i].timeStamp -= i * 16667ULL;
+        pData[i].timeStamp -= i * vblank_period_us;
     }
 
     return nb_returned_data;

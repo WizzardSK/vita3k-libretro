@@ -155,12 +155,18 @@ std::string create_user(EmuEnvState &emuenv, const std::string &name) {
     return new_id;
 }
 
-void delete_user(EmuEnvState &emuenv, const std::string &user_id) {
+bool delete_user(EmuEnvState &emuenv, const std::string &user_id) {
     auto &user_list = emuenv.app.user_list;
 
-    const auto user_path = vfs::user_data_path(emuenv.vita_fs_path, fs::path("ux0/user") / user_id);
-    if (fs::exists(user_path))
-        fs::remove_all(user_path);
+    // ux0 holds the user registration, so it goes last and a failure before it keeps the user
+    for (const auto &user_path : { vfs::user_data_path(emuenv.vita_fs_path, fs::path("ur0/user") / user_id), vfs::user_data_path(emuenv.vita_fs_path, fs::path("ux0/user") / user_id) }) {
+        std::error_code error;
+        fs_utils::remove_tree(user_path, error);
+        if (error) {
+            LOG_ERROR("Failed to remove {}: {}", user_path, error.message());
+            return false;
+        }
+    }
 
     user_list.users.erase(user_id);
 
@@ -170,6 +176,7 @@ void delete_user(EmuEnvState &emuenv, const std::string &user_id) {
         emuenv.io.user_id.clear();
         emuenv.io.user_name.clear();
     }
+    return true;
 }
 
 bool activate_user(EmuEnvState &emuenv, const std::string &user_id) {

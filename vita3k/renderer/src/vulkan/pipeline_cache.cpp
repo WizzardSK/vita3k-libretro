@@ -17,6 +17,7 @@
 
 #include <renderer/vulkan/pipeline_cache.h>
 
+#include <renderer/vulkan/functions.h>
 #include <renderer/vulkan/gxm_to_vulkan.h>
 #include <renderer/vulkan/state.h>
 #include <renderer/vulkan/types.h>
@@ -26,6 +27,7 @@
 #include <renderer/shaders.h>
 #include <shader/spirv_recompiler.h>
 
+#include <util/align.h>
 #include <util/fs.h>
 #include <util/log.h>
 
@@ -288,6 +290,18 @@ void PipelineCache::set_async_compilation(bool enable) {
                 thread.join();
         }
         worker_threads.clear();
+
+        // requests enqueued after the stop instructions were never compiled
+        CompileRequest *left;
+        while (pipeline_compile_queue.try_dequeue(left)) {
+            if (left == nullptr)
+                continue;
+            // back to "in the cache but not compiled" so the sentinel is neither destroyed nor looked up
+            *left->pipeline = nullptr;
+            left->vertex_program_gxm->compile_threads_on.fetch_sub(1, std::memory_order_release);
+            left->fragment_program_gxm->compile_threads_on.fetch_sub(1, std::memory_order_release);
+            delete left;
+        }
     }
 }
 
@@ -765,6 +779,16 @@ vk::PipelineVertexInputStateCreateInfo PipelineCache::get_vertex_input_state(con
     VertexProgram *vkvert = vertex_program.renderer_data.get();
 
     uint32_t used_streams = 0;
+    uint32_t repacked_streams = 0;
+    std::array<std::vector<uint32_t>, SCE_GXM_MAX_VERTEX_STREAMS> repacked_offsets;
+    std::array<uint32_t, SCE_GXM_MAX_VERTEX_STREAMS> repacked_strides{};
+    // with memory mapping the guest buffer is read in place and cannot be repacked
+    if (!state.features.enable_memory_mapping) {
+        for (uint32_t stream_index = 0; stream_index < vertex_program.streams.size() && stream_index < SCE_GXM_MAX_VERTEX_STREAMS; stream_index++) {
+            if (get_repacked_stream_layout(vertex_program, stream_index, repacked_offsets[stream_index], repacked_strides[stream_index]))
+                repacked_streams |= (1 << stream_index);
+        }
+    }
 
     for (const SceGxmVertexAttribute &attribute : vertex_program.attributes) {
         if (!vkvert->attribute_infos.contains(attribute.regIndex))
@@ -834,12 +858,15 @@ vk::PipelineVertexInputStateCreateInfo PipelineCache::get_vertex_input_state(con
             }
         }
 
+        uint32_t offset = attribute.offset;
+        if (repacked_streams & (1 << attribute.streamIndex))
+            offset = repacked_offsets[attribute.streamIndex][&attribute - vertex_program.attributes.data()];
         for (uint32_t i = 0; i < array_size; i++) {
             attr_descr.push_back(vk::VertexInputAttributeDescription{
                 .location = info.location + i,
                 .binding = attribute.streamIndex,
                 .format = format,
-                .offset = attribute.offset + i * array_element_size });
+                .offset = offset + i * array_element_size });
         }
     }
 
@@ -851,11 +878,13 @@ vk::PipelineVertexInputStateCreateInfo PipelineCache::get_vertex_input_state(con
 
         const bool is_instanced = gxm::is_stream_instancing(static_cast<SceGxmIndexSource>(stream.indexSource));
 
+        uint32_t stride = stream.stride;
 #ifdef __APPLE__
-        const uint32_t stride = align(stream.stride, 4);
-#else
-        const uint32_t stride = stream.stride;
+        // Metal only allows multiples of 4. The streams that are read were repacked to such a layout
+        stride = align(stride, 4);
 #endif
+        if (repacked_streams & (1 << stream_index))
+            stride = repacked_strides[stream_index];
         binding_descr.push_back(vk::VertexInputBindingDescription{
             .binding = stream_index,
             .stride = stride,
@@ -947,7 +976,11 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
 
     const bool use_shader_interlock = !maskupdate && !is_fragment_disabled && !hints.masked_framebuffer_fetch && state.features.support_shader_interlock && gxm_fragment_shader->is_frag_color_used();
 
+    const vk::PipelineRasterizationDepthClipStateCreateInfoEXT depth_clip{
+        .depthClipEnable = !record.unclamped_depth
+    };
     const vk::PipelineRasterizationStateCreateInfo rasterizer{
+        .pNext = state.support_unclamped_depth ? &depth_clip : nullptr,
         .polygonMode = translate_polygon_mode(record.front_polygon_mode),
         .cullMode = translate_cull_mode(record.cull_mode),
         // front face is always counter clockwise
@@ -981,8 +1014,9 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
             .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
         };
         color_blending.setAttachments(blending);
-    } else if (is_fragment_disabled || frag_has_no_output || use_shader_interlock) {
+    } else if (is_fragment_disabled || frag_has_no_output || use_shader_interlock || record.skip_color_output) {
         // The write mask must be empty as the lack of a fragment shader results in undefined values
+        // (or nothing can observe the color, in which case the fragment shader can be skipped)
         static const vk::PipelineColorBlendAttachmentState blending = {
             .blendEnable = VK_FALSE,
             .colorWriteMask = vk::ColorComponentFlags()

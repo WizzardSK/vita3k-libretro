@@ -88,7 +88,7 @@ COMMAND_SET_STATE(program) {
 
         switch (renderer.current_backend) {
         case Backend::OpenGL:
-            gl::sync_blending(render_context->record, mem);
+            gl::sync_blending(render_context->record, renderer.features, mem);
             break;
 
         case Backend::Vulkan:
@@ -166,11 +166,8 @@ COMMAND_SET_STATE(viewport) {
         const float yScale = helper.pop<float>() * factor;
         const float zScale = helper.pop<float>();
 
-        const float ymin = yOffset + yScale;
-        const float ymax = yOffset - yScale - 1;
-
         render_context->record.viewport_flip[0] = 1.0f;
-        render_context->record.viewport_flip[1] = (ymin < ymax) ? -1.0f : 1.0f;
+        render_context->record.viewport_flip[1] = yScale < 0.0f ? -1.0f : 1.0f;
         render_context->record.viewport_flip[2] = 1.0f;
         render_context->record.viewport_flip[3] = 1.0f;
         render_context->record.z_offset = zOffset;
@@ -244,7 +241,7 @@ COMMAND_SET_STATE(depth_bias) {
     switch (renderer.current_backend) {
     case Backend::OpenGL:
         if (is_front)
-            gl::sync_depth_bias(factor, unit, is_front);
+            gl::sync_depth_bias(static_cast<gl::GLState &>(renderer), factor, unit, is_front);
         break;
 
     case Backend::Vulkan:
@@ -382,7 +379,7 @@ COMMAND_SET_STATE(stencil_func) {
 
     switch (renderer.current_backend) {
     case Backend::OpenGL:
-        gl::sync_stencil_func(stencil_state_op, stencil_state_vals, mem, !is_front);
+        gl::sync_stencil_func(render_context->record, !is_front);
         break;
 
     case Backend::Vulkan:
@@ -401,14 +398,13 @@ COMMAND_SET_STATE(stencil_ref) {
     const bool is_front = helper.pop<bool>();
     const uint8_t sref = helper.pop<const unsigned char>();
 
-    GxmStencilStateOp &stencil_state_op = is_front ? render_context->record.front_stencil_state_op : render_context->record.back_stencil_state_op;
     GxmStencilStateValues &stencil_state_vals = is_front ? render_context->record.front_stencil_state_values : render_context->record.back_stencil_state_values;
 
     stencil_state_vals.ref = sref;
 
     switch (renderer.current_backend) {
     case Backend::OpenGL:
-        gl::sync_stencil_func(stencil_state_op, stencil_state_vals, mem, !is_front);
+        gl::sync_stencil_func(render_context->record, !is_front);
         break;
 
     case Backend::Vulkan:
@@ -450,7 +446,8 @@ COMMAND_SET_STATE(two_sided) {
 
     switch (renderer.current_backend) {
     case Backend::OpenGL:
-        // TODO: something should be done here
+        gl::sync_stencil_func(render_context->record, false);
+        gl::sync_stencil_func(render_context->record, true);
         break;
 
     case Backend::Vulkan:
