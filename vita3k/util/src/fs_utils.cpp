@@ -186,3 +186,74 @@ FILE *libretro_fopen(const char *filename, const char *mode) {
     return fopen(filename, mode);
 }
 #endif
+
+#ifdef __SWITCH2__
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace fs_switch2 {
+
+bool remove(const path &p, std::error_code &ec) noexcept {
+    ec.clear();
+    struct stat st;
+    if (::lstat(p.c_str(), &st) != 0) {
+        if (errno == ENOENT)
+            return false;
+        ec.assign(errno, std::generic_category());
+        return false;
+    }
+    if ((S_ISDIR(st.st_mode) ? ::rmdir(p.c_str()) : ::unlink(p.c_str())) != 0) {
+        ec.assign(errno, std::generic_category());
+        return false;
+    }
+    return true;
+}
+
+bool remove(const path &p) {
+    std::error_code ec;
+    const bool removed = fs_switch2::remove(p, ec);
+    if (ec)
+        throw filesystem_error("cannot remove", p, ec);
+    return removed;
+}
+
+std::uintmax_t remove_all(const path &p, std::error_code &ec) {
+    ec.clear();
+    std::error_code sec;
+    const file_status st = symlink_status(p, sec);
+    if (sec) {
+        if (sec == std::errc::no_such_file_or_directory)
+            return 0;
+        ec = sec;
+        return static_cast<std::uintmax_t>(-1);
+    }
+    std::uintmax_t count = 0;
+    if (is_directory(st)) {
+        // the children first, collected before any is removed
+        std::vector<path> children;
+        for (directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec))
+            children.push_back(it->path());
+        if (ec)
+            return static_cast<std::uintmax_t>(-1);
+        for (const path &child : children) {
+            const std::uintmax_t n = fs_switch2::remove_all(child, ec);
+            if (ec)
+                return static_cast<std::uintmax_t>(-1);
+            count += n;
+        }
+    }
+    if (fs_switch2::remove(p, ec))
+        count++;
+    return ec ? static_cast<std::uintmax_t>(-1) : count;
+}
+
+std::uintmax_t remove_all(const path &p) {
+    std::error_code ec;
+    const std::uintmax_t n = fs_switch2::remove_all(p, ec);
+    if (ec)
+        throw filesystem_error("cannot remove all", p, ec);
+    return n;
+}
+
+} // namespace fs_switch2
+#endif

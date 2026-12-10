@@ -52,7 +52,22 @@
 #define ftell _ftelli64
 #endif
 
+#ifdef __SWITCH2__
+// Horizon (libounce): newlib's remove() only unlinks, so std::filesystem's
+// remove and remove_all fail on a directory ("cannot remove all: I/O error",
+// Craig: a firmware install left PUP_DEC behind and stopped). Everything else
+// is std::filesystem's own.
+namespace fs_switch2 {
+using namespace std::filesystem;
+bool remove(const path &p);
+bool remove(const path &p, std::error_code &ec) noexcept;
+std::uintmax_t remove_all(const path &p);
+std::uintmax_t remove_all(const path &p, std::error_code &ec);
+} // namespace fs_switch2
+namespace fs = fs_switch2;
+#else
 namespace fs = std::filesystem;
+#endif
 
 #ifdef _WIN32
 #define FOPEN(filename, params) _wfopen(filename, L##params)
