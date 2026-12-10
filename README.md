@@ -17,10 +17,10 @@ Each build from Actions has two folders:
 
 The emulator's data, built-in shaders and the icons of its system dialogs are inside the core: it unpacks them into `system/vita3k/` the first time it starts, and again after an update of the core.
 
-The PS Vita firmware is required. Download it from PlayStation's website and put it in `system/vita3k/`. The three packages are told apart by their file names, in any case:
+The PS Vita system firmware is required: download it from PlayStation's website and put it in `system/vita3k/`. The preinstalled package and the fonts are optional; without them a game still starts, and the core says in the log which parts are missing. The three packages are told apart by their file names, in any case:
 
-- the system firmware - any `.pup` without `preinst` or `font` in its name (`PSP2UPDAT.PUP`, `PSVUPDAT.PUP`, `firmware.pup`)
-- the preinstalled package - a `.pup` with `preinst` in its name (`preinst.pup`, `PSP2UPDAT_PREINST.PUP`)
+- the system firmware, required - any `.pup` without `preinst` or `font` in its name (`PSP2UPDAT.PUP`, `PSVUPDAT.PUP`, `firmware.pup`)
+- the preinstalled package, optional - a `.pup` with `preinst` in its name (`preinst.pup`, `PSP2UPDAT_PREINST.PUP`)
 - the fonts, optional - a `.pup` with `font` in its name (`font.pup`, `PSP2UPDAT_FONT.PUP`)
 
 All three download under the same name, so rename the preinstalled package and the fonts as you save them.
