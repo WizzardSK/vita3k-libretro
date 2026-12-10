@@ -47,6 +47,15 @@ constexpr MemPerm most_restrictive_perm(MemPerm a, MemPerm b) {
     return MemPerm::ReadWrite;
 }
 
+#ifdef __SWITCH2__
+// The guest's memory on Horizon (mem.cpp): the reservation and pool, made by
+// init; their release (deinit_mem); a host pointer into the pool back to its
+// guest address (Ptr), 0 if unmapped
+bool switch_reserve_guest_region();
+bool switch_release_page_table_region();
+Address switch_host_to_guest(const MemState &state, const void *host);
+#endif
+
 bool init(MemState &state, const bool use_page_table);
 void deinit_mem(MemState &state);
 // Puts back the fault handlers there were before init (deinit_mem does it too)

@@ -1035,6 +1035,11 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
         // we need to make a copy of the vertex buffer for moltenvk, so disable memory mapping
         support_memory_mapping = false;
 #endif
+#ifdef __SWITCH2__
+        // the guest's memory is a page table over a pool there (mem.cpp), not
+        // one flat block the GPU could map
+        support_memory_mapping = false;
+#endif
 
 #if defined(__ANDROID__) && !defined(BUILD_LIBRETRO)
         support_android_buffer_import &= SDL_GetAndroidSDKVersion() >= 26;

@@ -41,7 +41,13 @@ public:
         if (pointer_bytes == 0) {
             addr = 0;
         } else {
-            addr = static_cast<Address>(pointer_bytes - &mem.memory[0]);
+#ifdef __SWITCH2__
+            // non-linear there (page table over a pool): the reverse map
+            if (mem.use_page_table)
+                addr = switch_host_to_guest(mem, pointer_bytes);
+            else
+#endif
+                addr = static_cast<Address>(pointer_bytes - &mem.memory[0]);
         }
     }
 
@@ -58,7 +64,9 @@ public:
         if (addr == 0) {
             return nullptr;
         } else if (mem.use_page_table) {
-            return reinterpret_cast<T *>(mem.page_table[addr / KiB(4)] + addr);
+            // a null entry is a page with no host backing
+            uint8_t *const entry = mem.page_table[addr / KiB(4)];
+            return entry ? reinterpret_cast<T *>(entry + addr) : nullptr;
         } else {
             return reinterpret_cast<T *>(&mem.memory[addr]);
         }
@@ -69,6 +77,8 @@ public:
         static_assert(std::is_arithmetic_v<U>);
         static_assert(std::is_same_v<U, T>);
         uint8_t *mem_ptr = mem.use_page_table ? mem.page_table[addr / KiB(4)] : mem.memory.get();
+        if (!mem_ptr)
+            return false;
         const auto ptr = reinterpret_cast<volatile U *>(&mem_ptr[addr]);
         return ::atomic_compare_and_swap(ptr, value, expected);
     }
