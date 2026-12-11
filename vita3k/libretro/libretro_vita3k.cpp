@@ -2098,6 +2098,62 @@ static const VkApplicationInfo *libretro_vk_get_application_info() {
     return &info;
 }
 
+#ifdef __SWITCH2__
+// Switch 2: the instance made by the core, with VK_EXT_debug_utils when the
+// driver has it, so NVK's own messages (shader compiler faults, a lost device)
+// reach RetroArch's log. There is no validation layer on Horizon; without this
+// a GPU fault shows only as VK_ERROR_DEVICE_LOST (Craig, Rocketeer Training).
+static VKAPI_ATTR VkBool32 VKAPI_CALL libretro_vk_driver_message(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT,
+    const VkDebugUtilsMessengerCallbackDataEXT *data, void *) {
+    const enum retro_log_level level = severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? RETRO_LOG_ERROR
+        : severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT                            ? RETRO_LOG_WARN
+                                                                                                 : RETRO_LOG_INFO;
+    lr_log(level, "Vulkan driver: %s\n", data && data->pMessage ? data->pMessage : "(no message)");
+    return VK_FALSE;
+}
+
+static VkInstance libretro_vk_create_instance(PFN_vkGetInstanceProcAddr gipa, const VkApplicationInfo *app,
+    retro_vulkan_create_instance_wrapper_t wrapper, void *opaque) {
+    bool debug_utils = false;
+    auto enumerate = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+        gipa(VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties"));
+    if (enumerate) {
+        uint32_t count = 0;
+        enumerate(nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> props(count);
+        enumerate(nullptr, &count, props.data());
+        for (const VkExtensionProperties &p : props)
+            debug_utils |= std::strcmp(p.extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0;
+    }
+    const char *extensions[] = { VK_EXT_DEBUG_UTILS_EXTENSION_NAME };
+    VkInstanceCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    info.pApplicationInfo = app;
+    info.enabledExtensionCount = debug_utils ? 1 : 0;
+    info.ppEnabledExtensionNames = debug_utils ? extensions : nullptr;
+    VkInstance instance = wrapper(opaque, &info);
+    lr_log(RETRO_LOG_INFO, "Vulkan driver messages: %s\n",
+        !instance ? "no instance" : debug_utils ? "on (VK_EXT_debug_utils)" : "unavailable, the driver has no VK_EXT_debug_utils");
+    if (!instance || !debug_utils)
+        return instance;
+    auto create_messenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+        gipa(instance, "vkCreateDebugUtilsMessengerEXT"));
+    if (create_messenger) {
+        VkDebugUtilsMessengerCreateInfoEXT mi = {};
+        mi.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+        mi.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
+            | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        mi.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+        mi.pfnUserCallback = libretro_vk_driver_message;
+        // kept for the instance's life: the frontend destroys the instance
+        static VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
+        create_messenger(instance, &mi, nullptr, &messenger);
+    }
+    return instance;
+}
+#endif
+
 // RetroArch's device made by the core, with what memory mapping and the
 // renderer's optional paths need (VK_KHR_buffer_device_address and the rest).
 // A device RetroArch makes itself has none of them, and memory mapping on it
@@ -2141,6 +2197,10 @@ static bool try_set_hw_vulkan() {
         libretro_vk_get_application_info,
         libretro_vk_create_device,
         nullptr,
+#ifdef __SWITCH2__
+        libretro_vk_create_instance,
+        nullptr,
+#endif
     };
     libretro.environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&negotiation);
 
