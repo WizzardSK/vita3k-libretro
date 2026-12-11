@@ -255,5 +255,25 @@ std::uintmax_t remove_all(const path &p) {
     return n;
 }
 
+void rename(const path &from, const path &to, std::error_code &ec) noexcept {
+    ec.clear();
+    if (::rename(from.c_str(), to.c_str()) == 0)
+        return;
+    const int err = errno;
+    // a file in the way is replaced, as POSIX rename does; a directory not
+    struct stat st;
+    if (::lstat(to.c_str(), &st) == 0 && !S_ISDIR(st.st_mode) && ::unlink(to.c_str()) == 0
+        && ::rename(from.c_str(), to.c_str()) == 0)
+        return;
+    ec.assign(err, std::generic_category());
+}
+
+void rename(const path &from, const path &to) {
+    std::error_code ec;
+    fs_switch2::rename(from, to, ec);
+    if (ec)
+        throw filesystem_error("cannot rename", from, to, ec);
+}
+
 } // namespace fs_switch2
 #endif

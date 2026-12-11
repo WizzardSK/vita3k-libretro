@@ -334,7 +334,10 @@ bool switch_reserve_guest_region() {
     // cannot give that much (switch_pool_init tries again with less).
     u64 total_memory = 0;
     svcGetInfo(&total_memory, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
-    constexpr u64 MIN_POOL = 0x20000000; // 512 MiB hard minimum
+    // 256 MiB: a Vita game has less than that of its own; right after a
+    // firmware install the stack region had only 415 MiB free in one piece
+    // (Craig), and refusing to start there helps no one
+    constexpr u64 MIN_POOL = 0x10000000;
     constexpr u64 PREFERRED_POOL_MIN = 0x30000000; // 768 MiB
     constexpr u64 PREFERRED_POOL_MAX = 0x50000000; // 1.25 GiB
     const u64 preferred_pool = std::clamp(total_memory / 6, PREFERRED_POOL_MIN, PREFERRED_POOL_MAX) & ~(ALIGN - 1);

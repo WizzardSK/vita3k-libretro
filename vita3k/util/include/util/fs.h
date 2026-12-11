@@ -54,7 +54,8 @@
 
 #ifdef __SWITCH2__
 // Horizon (libounce): newlib's remove() only unlinks, so std::filesystem's
-// remove and remove_all fail on a directory ("cannot remove all: I/O error",
+// remove and remove_all fail on a directory, and rename fails onto an
+// existing file (a PKG file decrypted onto its placeholder) ("cannot remove all: I/O error",
 // Craig: a firmware install left PUP_DEC behind and stopped). Everything else
 // is std::filesystem's own.
 namespace fs_switch2 {
@@ -63,6 +64,9 @@ bool remove(const path &p);
 bool remove(const path &p, std::error_code &ec) noexcept;
 std::uintmax_t remove_all(const path &p);
 std::uintmax_t remove_all(const path &p, std::error_code &ec);
+// Horizon's rename does not replace an existing file
+void rename(const path &from, const path &to);
+void rename(const path &from, const path &to, std::error_code &ec) noexcept;
 } // namespace fs_switch2
 namespace fs = fs_switch2;
 #else
