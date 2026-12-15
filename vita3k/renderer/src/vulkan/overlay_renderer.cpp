@@ -234,6 +234,7 @@ void OverlayRenderer::ensure_frame_resources(uint32_t frame_count) {
     m_desc_pools.resize(frame_count);
     m_vertex_buffers.resize(frame_count);
     m_staging_garbage.resize(frame_count);
+    m_image_garbage.resize(frame_count);
 
     for (size_t index = previous_size; index < frame_count; ++index) {
         m_desc_pools[index] = device.createDescriptorPool(pool_info);
@@ -431,6 +432,12 @@ void OverlayRenderer::destroy() {
         garbage.clear();
     }
     m_staging_garbage.clear();
+    for (auto &garbage : m_image_garbage) {
+        for (auto &img : garbage)
+            img.destroy();
+        garbage.clear();
+    }
+    m_image_garbage.clear();
 
     for (auto &img : m_icon_images)
         img.destroy();
@@ -467,7 +474,15 @@ vk::ImageView OverlayRenderer::upload_font(vk::CommandBuffer cmd, const overlay:
 
     vk::Device device = m_state->device;
 
-    entry.image.destroy();
+    // The atlas grows with new glyphs: the old one may still be sampled by
+    // draws recorded before this one, or by frames the GPU hasn't finished
+    if (entry.image.image) {
+#ifdef __SWITCH2__
+        LOG_INFO("Switch 2 probe: overlay font atlas replaced ({} to {} layers)", entry.layers, dims.depth);
+#endif
+        m_image_garbage[m_active_frame_slot].push_back(std::move(entry.image));
+        entry.image = vkutil::Image();
+    }
 
     vk::ImageCreateInfo image_info{
         .imageType = vk::ImageType::e2D,
@@ -571,7 +586,12 @@ void OverlayRenderer::upload_image(vk::CommandBuffer cmd, const overlay::image_i
         : 1;
 
     if (dst.image && (dst.width != w || dst.height != h || dst.format != fmt)) {
-        dst.destroy();
+        // possibly still sampled, as the font atlas above
+#ifdef __SWITCH2__
+        LOG_INFO("Switch 2 probe: overlay image replaced ({}x{} to {}x{})", dst.width, dst.height, w, h);
+#endif
+        m_image_garbage[m_active_frame_slot].push_back(std::move(dst));
+        dst = vkutil::Image();
     }
 
     if (!dst.image) {
@@ -974,6 +994,9 @@ void OverlayRenderer::prepare(vk::CommandBuffer cmd_buffer,
     for (auto &buf : garbage)
         buf.destroy();
     garbage.clear();
+    for (auto &img : m_image_garbage[m_active_frame_slot])
+        img.destroy();
+    m_image_garbage[m_active_frame_slot].clear();
 
     m_state->device.resetDescriptorPool(m_desc_pools[m_active_frame_slot]);
 
