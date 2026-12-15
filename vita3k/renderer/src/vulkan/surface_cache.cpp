@@ -1460,6 +1460,10 @@ void VKSurfaceCache::perform_post_surface_sync(const MemState &mem, ColorSurface
     const uint32_t nb_pixels = pixel_stride * surface->original_height;
     uint8_t *pixels = surface->data.cast<uint8_t>().get(mem);
 
+    // What the GPU wrote may still be behind stale CPU cache lines when the
+    // memory is cached and not coherent (NVK on Tegra); nothing for coherent
+    state.allocator.invalidateAllocation(surface->copy_buffer->allocation, 0, VK_WHOLE_SIZE);
+
     if (surface_sync_needs_u4u4u4u4_repack(*surface)) {
         const vk::Rect2D region{ { 0, 0 }, { surface->original_width, surface->original_height } };
         pack_rgba8_to_u4u4u4u4(pixels, static_cast<const uint8_t *>(surface->copy_buffer->mapped_data), pixel_stride, region, surface->swizzle);
@@ -1621,6 +1625,7 @@ std::vector<uint32_t> VKSurfaceCache::dump_frame(Ptr<const void> address, uint32
     }
 #endif
 
+    state.allocator.invalidateAllocation(temp_buff.allocation, 0, VK_WHOLE_SIZE);
     memcpy(frame.data(), temp_buff.mapped_data, frame.size() * 4);
 
     return frame;

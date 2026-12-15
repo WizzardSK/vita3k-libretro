@@ -639,7 +639,14 @@ static bool libretro_adopt_device(VKState &s, bool &support_dedicated_allocation
 
     s.supported_mapping_methods_mask = (1 << static_cast<int>(MappingMethod::Disabled));
     s.mapping_method = MappingMethod::Disabled;
+#ifdef __SWITCH2__
+    // As in VKState::create: the guest's memory is a page table over a pool,
+    // and Horizon cannot resume the write faults Double Buffer tracks with,
+    // so the GPU would read stale guest data (Vita3K-nx2 replaces that path)
+    if (false) {
+#else
     if (support.buffer_device_address) {
+#endif
         s.mapping_method = MappingMethod::DoubleBuffer;
         s.supported_mapping_methods_mask |= (1 << static_cast<int>(MappingMethod::DoubleBuffer));
         s.supported_mapping_methods_mask |= (1 << static_cast<int>(MappingMethod::PageTable));

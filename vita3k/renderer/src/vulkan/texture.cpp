@@ -524,6 +524,9 @@ void VKTextureCache::upload_texture_impl(SceGxmTextureBaseFormat base_format, ui
     }
 
     memcpy(static_cast<uint8_t *>(staging_buffer.buffer.mapped_data) + staging_buffer.used_so_far, text_data, upload_size);
+    // The staging memory may be cached and not coherent (NVK on Tegra); VMA
+    // does nothing here for coherent memory
+    state.allocator.flushAllocation(staging_buffer.buffer.allocation, staging_buffer.used_so_far, upload_size);
 
     vk::ImageSubresourceLayers layer{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
