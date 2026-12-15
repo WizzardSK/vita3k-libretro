@@ -24,6 +24,7 @@
 
 #include <gxm/types.h>
 
+#include <util/log.h>
 #include <vkutil/vkutil.h>
 
 namespace renderer::vulkan {
@@ -200,6 +201,13 @@ VKRenderTarget::VKRenderTarget(VKState &state, const SceGxmRenderTargetParams &p
         mask_framebuffer = device.createFramebuffer(mask_info);
     }
 
+#ifdef __SWITCH2__
+    // Switch 2 diagnostics: the device is lost while the game creates its
+    // render targets, so each one is described and its transition checked
+    LOG_INFO("Switch 2 probe: render target {}x{} (params {}x{}, multisample {}, scenes {}), depth {}x{}, interlock {}, mask {}",
+        width, height, params.width, params.height, static_cast<int>(params.multisampleMode), params.scenesPerFrame,
+        depthstencil.width, depthstencil.height, state.features.support_shader_interlock, state.features.use_mask_bit);
+#endif
     // transition images to their right state
     vk::CommandBuffer cmd_buffer = vkutil::create_single_time_command(state.device, state.general_command_pool);
     // color
@@ -208,7 +216,18 @@ VKRenderTarget::VKRenderTarget(VKState &state, const SceGxmRenderTargetParams &p
     depthstencil.transition_to_discard(cmd_buffer, vkutil::ImageLayout::DepthStencilAttachment, vkutil::ds_subresource_range);
 #ifdef BUILD_LIBRETRO
     if (state.libretro_lock_queue) state.libretro_lock_queue(state.libretro_queue_handle);
+#ifdef __SWITCH2__
+    try {
+        vkutil::end_single_time_command(state.device, state.general_queue, state.general_command_pool, cmd_buffer);
+        LOG_INFO("Switch 2 probe: render target transition done");
+    } catch (const std::exception &e) {
+        LOG_ERROR("Switch 2 probe: render target transition failed: {}", e.what());
+        if (state.libretro_unlock_queue) state.libretro_unlock_queue(state.libretro_queue_handle);
+        throw;
+    }
+#else
     vkutil::end_single_time_command(state.device, state.general_queue, state.general_command_pool, cmd_buffer);
+#endif
     if (state.libretro_unlock_queue) state.libretro_unlock_queue(state.libretro_queue_handle);
 #else
     {
