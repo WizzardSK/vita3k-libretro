@@ -778,7 +778,17 @@ void OverlayRenderer::draw_command(vk::CommandBuffer cmd,
 
     auto &vb = m_vertex_buffers[m_active_frame_slot];
     if (!vb.buffer || required > vb.size) {
-        vb.destroy();
+        // The draws recorded before this one in the same command buffer still
+        // read the old buffer: it goes away with this slot's other garbage,
+        // once the GPU is done with the slot. Destroyed here, the GPU read
+        // freed memory, and the Switch 2 lost the device (Craig)
+        if (vb.buffer) {
+#ifdef __SWITCH2__
+            LOG_INFO("Switch 2 probe: overlay vertex buffer grows from {} to {} bytes",
+                vb.size, std::max(required * 2, vk::DeviceSize(256 * 1024)));
+#endif
+            m_staging_garbage[m_active_frame_slot].push_back(std::move(vb));
+        }
         vb = vkutil::Buffer(std::max(required * 2, vk::DeviceSize(256 * 1024)));
         vb.init_buffer(
             vk::BufferUsageFlagBits::eVertexBuffer,
