@@ -28,6 +28,8 @@
 #include <util/log.h>
 #include <util/overloaded.h>
 
+#include <algorithm>
+
 namespace renderer::vulkan {
 
 void VKContext::wait_thread_function(const MemState &mem) {
@@ -222,6 +224,8 @@ void set_context(VKContext &context, MemState &mem, VKRenderTarget *rt, const Fe
     context.current_framebuffer = framebuffer.standard;
     context.current_shader_interlock_framebuffer = framebuffer.shader_interlock;
     context.current_color_base_image = framebuffer.base_image;
+    context.current_fb_width = framebuffer.width;
+    context.current_fb_height = framebuffer.height;
 
     // make sure we are not keeping any texture from the previous pass
     // (textures can be still bound even though they are not used)
@@ -395,6 +399,21 @@ void VKContext::start_render_pass(bool create_descriptor_set, bool maskupdate) {
             .offset = { 0, 0 },
             .extent = { render_target->width, render_target->height }
         };
+    }
+
+    // A render area past the framebuffer is invalid, and on NVK it loses the
+    // device (Vita3K-nx2 ee8e188f, from Vita3K-Plus ba4ec343). Zero width means
+    // no framebuffer; it can otherwise be smaller than the render target.
+    if (current_fb_width != 0) {
+        const uint32_t offset_x = static_cast<uint32_t>(curr_renderpass_info.renderArea.offset.x);
+        const uint32_t offset_y = static_cast<uint32_t>(curr_renderpass_info.renderArea.offset.y);
+        const uint32_t max_width = current_fb_width - std::min(current_fb_width, offset_x);
+        const uint32_t max_height = current_fb_height - std::min(current_fb_height, offset_y);
+        if (curr_renderpass_info.renderArea.extent.width > max_width || curr_renderpass_info.renderArea.extent.height > max_height)
+            LOG_WARN_ONCE("Render area {}x{} clamped to the {}x{} framebuffer", curr_renderpass_info.renderArea.extent.width,
+                curr_renderpass_info.renderArea.extent.height, current_fb_width, current_fb_height);
+        curr_renderpass_info.renderArea.extent.width = std::min(curr_renderpass_info.renderArea.extent.width, max_width);
+        curr_renderpass_info.renderArea.extent.height = std::min(curr_renderpass_info.renderArea.extent.height, max_height);
     }
 
     // only the depth-stencil attachment may be clear if not force loaded

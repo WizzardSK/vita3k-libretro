@@ -136,6 +136,10 @@ public:
     vk::RenderPass retrieve_mask_render_pass();
     vk::Pipeline retrieve_pipeline(VKContext &context, SceGxmPrimitiveType &type, bool consider_for_async, MemState &mem);
 
+    // An attribute offset past maxVertexInputAttributeOffset: each attribute
+    // then gets a binding of its own, offset in the buffer binding instead
+    bool needs_attribute_bindings(const SceGxmVertexProgram &vertex_program) const;
+
     vk::ShaderModule precompile_shader(const Sha256Hash &hash, bool search_first = true);
 
     void set_async_compilation(bool enable);
