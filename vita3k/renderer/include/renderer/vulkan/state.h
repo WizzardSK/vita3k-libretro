@@ -26,11 +26,21 @@
 #include <renderer/vulkan/surface_cache.h>
 #include <renderer/vulkan/types.h>
 
+#include <atomic>
 #include <chrono>
 
 struct Config;
 
 namespace renderer::vulkan {
+
+#ifdef __SWITCH2__
+// Diagnostics (renderer.cpp): how many submissions are waited for, and how
+// many draws and textures are logged
+constexpr uint32_t SWITCH2_PROBE_SUBMITS = 400;
+constexpr uint32_t SWITCH2_PROBE_LOGGED = 64;
+extern std::atomic<uint32_t> switch2_probe_draws;
+extern std::atomic<uint32_t> switch2_probe_textures;
+#endif
 
 enum class LinuxSurfaceType {
     Unknown,
@@ -138,6 +148,9 @@ struct VKState : public renderer::State {
 
     // Locked queue submit helper — wraps lock/submit/unlock for libretro
     void locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence = nullptr);
+#ifdef __SWITCH2__
+    void switch2_probe_submit(vk::Fence fence);
+#endif
 #endif
 
     VKState(int gpu_idx);

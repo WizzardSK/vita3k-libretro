@@ -125,7 +125,9 @@ void sync_texture(VKContext &context, MemState &mem, std::size_t index, SceGxmTe
 
     if (lookup_result.has_value()) {
         // get the sampler now
-        context.state.texture_cache.cache_and_bind_sampler(texture, is_depth_surface);
+        const bool force_nearest = lookup_result->is_raw_bits
+            || !context.state.texture_cache.format_supports_linear_filter(lookup_result->format);
+        context.state.texture_cache.cache_and_bind_sampler(texture, force_nearest);
     } else {
         context.state.texture_cache.cache_and_bind_texture(texture, mem);
         auto &image = context.state.texture_cache.current_texture->texture;
@@ -389,9 +391,20 @@ void VKTextureCache::configure_texture(const SceGxmTexture &gxm_texture) {
     if (gxm::is_bcn_format(base_format) && !support_dxt)
         // texture will be decompressed
         vk_format = bcn_to_rgba8(vk_format);
-    if (gxm_texture.gamma_mode)
-        vk_format = linear_to_srgb(vk_format);
+    if (gxm_texture.gamma_mode) {
+        const vk::Format srgb_format = linear_to_srgb(vk_format);
+        if (srgb_format == vk_format || format_supports_sampled_image(srgb_format))
+            vk_format = srgb_format;
+    }
 
+#ifdef __SWITCH2__
+    {
+        const uint32_t n = switch2_probe_textures++;
+        if (n < SWITCH2_PROBE_LOGGED)
+            LOG_INFO("Switch 2 probe: texture {} {}x{} mips {} cube {} gxm format {} as {}", n, width, height, mip_count, is_cube,
+                log_hex(static_cast<uint32_t>(base_format)), vk::to_string(vk_format));
+    }
+#endif
     current_texture->mip_count = mip_count;
     current_texture->is_cube = is_cube;
     uint32_t memory_needed = get_image_memory_upper_bound(gxm_texture, vk_format, base_format);
@@ -547,6 +560,10 @@ void VKTextureCache::upload_texture_impl(SceGxmTextureBaseFormat base_format, ui
 }
 
 void VKTextureCache::upload_done() {
+    // No transfer command buffer exists if every mip was skipped.
+    if (!is_texture_transfer_ready)
+        return;
+
     // transition the texture back to read only
     vk::ImageSubresourceRange range{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
@@ -560,6 +577,35 @@ void VKTextureCache::upload_done() {
     // this should not be necessary
     cmd_buffer = nullptr;
     is_texture_transfer_ready = false;
+}
+
+bool VKTextureCache::format_supports_sampled_image(vk::Format format) {
+    const uint32_t key = static_cast<uint32_t>(format);
+    const auto it = sampled_image_support_cache.find(key);
+    if (it != sampled_image_support_cache.end())
+        return it->second;
+
+    const vk::FormatProperties props = state.physical_device.getFormatProperties(format);
+    constexpr vk::FormatFeatureFlags needed = vk::FormatFeatureFlagBits::eSampledImage | vk::FormatFeatureFlagBits::eTransferDst;
+    const bool supported = (props.optimalTilingFeatures & needed) == needed;
+    sampled_image_support_cache.emplace(key, supported);
+    return supported;
+}
+
+bool VKTextureCache::format_supports_linear_filter(vk::Format format) {
+    const uint32_t key = static_cast<uint32_t>(format);
+    const auto it = linear_filter_support_cache.find(key);
+    if (it != linear_filter_support_cache.end())
+        return it->second;
+
+    const auto properties = state.physical_device.getFormatProperties(format);
+    const bool supported = bool(properties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear);
+    linear_filter_support_cache.emplace(key, supported);
+    return supported;
+}
+
+bool VKTextureCache::texture_supports_linear_filter() {
+    return format_supports_linear_filter(current_texture->texture.format);
 }
 
 void VKTextureCache::configure_sampler(size_t index, const SceGxmTexture &texture, bool no_linear) {
@@ -587,7 +633,7 @@ void VKTextureCache::configure_sampler(size_t index, const SceGxmTexture &textur
     vk::SamplerCreateInfo sampler_info{
         .magFilter = texture::translate_filter(mag_filter),
         .minFilter = texture::translate_filter(min_filter),
-        .mipmapMode = texture.mip_filter ? vk::SamplerMipmapMode::eLinear : vk::SamplerMipmapMode::eNearest,
+        .mipmapMode = texture.mip_filter && !no_linear ? vk::SamplerMipmapMode::eLinear : vk::SamplerMipmapMode::eNearest,
         .addressModeU = texture::translate_address_mode(uaddr),
         .addressModeV = texture::translate_address_mode(vaddr),
         .addressModeW = vk::SamplerAddressMode::eRepeat,
@@ -600,7 +646,7 @@ void VKTextureCache::configure_sampler(size_t index, const SceGxmTexture &textur
     };
 
     // when using nearest filter, disable anisotropy as the pixels can contain data other than color
-    sampler_info.anisotropyEnable = (anisotropic_filtering > 1) && (sampler_info.magFilter != vk::Filter::eNearest || sampler_info.minFilter != vk::Filter::eNearest);
+    sampler_info.anisotropyEnable = !no_linear && (anisotropic_filtering > 1) && (sampler_info.magFilter != vk::Filter::eNearest || sampler_info.minFilter != vk::Filter::eNearest);
 
     sampler = state.device.createSampler(sampler_info);
 }

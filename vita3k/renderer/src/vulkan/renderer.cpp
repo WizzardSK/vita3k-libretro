@@ -580,7 +580,37 @@ void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_
     } else {
         queue.submit(submit_info, fence);
     }
+#ifdef __SWITCH2__
+    switch2_probe_submit(fence);
+#endif
 }
+
+#ifdef __SWITCH2__
+// Switch 2 diagnostics for the device lost at the first draws: the first
+// submissions are waited for one by one, so the log says which one the GPU
+// fails on and what was recorded before it.
+std::atomic<uint32_t> switch2_probe_draws{ 0 };
+std::atomic<uint32_t> switch2_probe_textures{ 0 };
+static std::atomic<uint32_t> switch2_probe_submits{ 0 };
+static std::atomic<bool> switch2_probe_lost{ false };
+
+void VKState::switch2_probe_submit(vk::Fence fence) {
+    const uint32_t n = switch2_probe_submits++;
+    if (!fence || n >= SWITCH2_PROBE_SUBMITS || switch2_probe_lost)
+        return;
+    const uint32_t draws = switch2_probe_draws, textures = switch2_probe_textures;
+    try {
+        const vk::Result result = device.waitForFences(fence, VK_TRUE, 3'000'000'000ULL);
+        LOG_INFO("Switch 2 probe: submit {} {} (draws so far {}, textures {})", n,
+            result == vk::Result::eSuccess ? "done" : "timed out", draws, textures);
+    } catch (const vk::SystemError &err) {
+        switch2_probe_lost = true;
+        LOG_ERROR("Switch 2 probe: submit {} failed: {} (draws so far {}, textures {})", n, err.what(), draws, textures);
+    }
+    if (auto logger = spdlog::default_logger())
+        logger->flush();
+}
+#endif
 
 // The instance, physical device, device and queue of the frontend in place of
 // the ones VKState::create makes for a window, and what they support
@@ -601,6 +631,25 @@ static bool libretro_adopt_device(VKState &s, bool &support_dedicated_allocation
 
     s.physical_device_properties = s.physical_device.getProperties();
     s.physical_device_features = s.physical_device.getFeatures();
+    // The features the device has on, not the GPU's: a device RetroArch made
+    // itself has none of them on, and libretro_create_vulkan_device turns on
+    // only these of what is there. Line widths, precise occlusion queries and
+    // the rest are used as these say, and a feature used that is off is
+    // invalid Vulkan (Switch 2: NVK loses the device at the first draws).
+    if (!s_libretro_device_support.created) {
+        s.physical_device_features = vk::PhysicalDeviceFeatures{};
+    } else {
+        const vk::PhysicalDeviceFeatures available = s.physical_device_features;
+        s.physical_device_features = vk::PhysicalDeviceFeatures{
+            .fillModeNonSolid = available.fillModeNonSolid,
+            .wideLines = available.wideLines,
+            .samplerAnisotropy = available.samplerAnisotropy,
+            .occlusionQueryPrecise = available.occlusionQueryPrecise,
+            .fragmentStoresAndAtomics = available.fragmentStoresAndAtomics,
+            .shaderStorageImageExtendedFormats = available.shaderStorageImageExtendedFormats,
+            .shaderInt16 = available.shaderInt16,
+        };
+    }
     s.physical_device_memory = s.physical_device.getMemoryProperties();
     s.physical_device_queue_families = s.physical_device.getQueueFamilyProperties();
     LOG_INFO("Vulkan device (RetroArch's): {}", s.physical_device_properties.deviceName.data());

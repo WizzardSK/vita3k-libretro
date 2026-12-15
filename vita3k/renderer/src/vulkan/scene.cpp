@@ -616,6 +616,16 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
     } else {
         context.render_cmd.drawIndexed(count, instance_count, 0, 0, 0);
     }
+#ifdef __SWITCH2__
+    {
+        const uint32_t n = switch2_probe_draws++;
+        if (n < SWITCH2_PROBE_LOGGED)
+            LOG_INFO("Switch 2 probe: draw {} type {} index {} count {} instances {} target {}x{} color {} mask {} fetch {} streams {}",
+                n, static_cast<int>(type), format == SCE_GXM_INDEX_FORMAT_U16 ? 16 : 32, count, instance_count,
+                context.render_target->width, context.render_target->height, vk::to_string(context.current_color_format),
+                maskupdate, uses_framebuffer_fetch, context.record.vertex_program.get(mem)->renderer_data->attribute_infos.size());
+    }
+#endif
     if (maskupdate && count && instance_count && context.record.writing_mask < 0.5f)
         context.render_target->mask_may_reject = true;
 
