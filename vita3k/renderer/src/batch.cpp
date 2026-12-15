@@ -30,12 +30,12 @@
 #include <overlay/shader_precompile_progress.h>
 #include <util/log.h>
 
+#include <atomic>
 #include <memory>
 #include <thread>
 
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
-#include <atomic>
 #endif
 
 struct FeatureState;
