@@ -3430,6 +3430,26 @@ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick) {
     vkfn.QueueSubmit(vulkan->queue, 1, &submit, vkp.fences[index]);
     vulkan->unlock_queue(vulkan->handle);
     vkp.fence_pending[index] = true;
+#ifdef __SWITCH2__
+    // Switch 2 diagnostics: whether the device is lost by the frame copied
+    // out for RetroArch (each one is waited for, the first 3000 frames)
+    {
+        static uint32_t probed = 0;
+        static bool lost = false;
+        if (!lost && probed < 3000) {
+            const VkResult r = vkfn.WaitForFences(vulkan->device, 1, &vkp.fences[index], VK_TRUE, 3'000'000'000ULL);
+            if (r != VK_SUCCESS) {
+                lost = true;
+                lr_log(RETRO_LOG_ERROR, "Switch 2 probe: present copy of frame %u failed (%d), %s %ux%u at %u,%u\n", probed, (int)r,
+                    src_image != VK_NULL_HANDLE ? "blit from" : "clear", src_w, src_h, src_ox, src_oy);
+            } else if (probed % 100 == 0 || (src_image != VK_NULL_HANDLE && probed < 20)) {
+                lr_log(RETRO_LOG_INFO, "Switch 2 probe: present copy of frame %u done (%s %ux%u at %u,%u into %ux%u)\n", probed,
+                    src_image != VK_NULL_HANDLE ? "blit" : "clear", src_w, src_h, src_ox, src_oy, vkp.width, vkp.height);
+            }
+            probed++;
+        }
+    }
+#endif
 
     vkp.images[index].image_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     vulkan->set_image(vulkan->handle, &vkp.images[index], 0, nullptr, VK_QUEUE_FAMILY_IGNORED);

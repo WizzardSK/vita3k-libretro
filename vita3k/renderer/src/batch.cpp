@@ -35,6 +35,7 @@
 
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
+#include <atomic>
 #endif
 
 struct FeatureState;
@@ -116,6 +117,13 @@ static void process_batch(renderer::State &state, const FeatureState &features, 
         if (handler == handlers.end()) {
             LOG_ERROR("Unimplemented command opcode {}", static_cast<int>(cmd->opcode));
         } else {
+#ifdef __SWITCH2__
+            // Switch 2 diagnostics: the commands before the device is lost
+            static std::atomic<uint32_t> switch2_commands{ 0 };
+            const uint32_t n = switch2_commands++;
+            if (n < 400)
+                LOG_INFO("Switch 2 probe: command {} opcode {}", n, static_cast<int>(cmd->opcode));
+#endif
             CommandHelper helper(cmd);
             handler->second(state, mem, config, helper, features, command_list.context);
         }

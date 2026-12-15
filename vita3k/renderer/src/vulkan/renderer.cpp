@@ -596,12 +596,28 @@ static std::atomic<bool> switch2_probe_lost{ false };
 
 void VKState::switch2_probe_submit(vk::Fence fence) {
     const uint32_t n = switch2_probe_submits++;
-    if (!fence || n >= SWITCH2_PROBE_SUBMITS || switch2_probe_lost)
+    if (n >= SWITCH2_PROBE_SUBMITS || switch2_probe_lost)
         return;
     const uint32_t draws = switch2_probe_draws, textures = switch2_probe_textures;
     try {
-        const vk::Result result = device.waitForFences(fence, VK_TRUE, 3'000'000'000ULL);
-        LOG_INFO("Switch 2 probe: submit {} {} (draws so far {}, textures {})", n,
+        vk::Result result = vk::Result::eSuccess;
+        if (fence) {
+            result = device.waitForFences(fence, VK_TRUE, 3'000'000'000ULL);
+        } else {
+            // no fence to wait for: the whole queue, under RetroArch's lock
+            if (libretro_lock_queue && libretro_queue_handle)
+                libretro_lock_queue(libretro_queue_handle);
+            try {
+                general_queue.waitIdle();
+            } catch (...) {
+                if (libretro_unlock_queue && libretro_queue_handle)
+                    libretro_unlock_queue(libretro_queue_handle);
+                throw;
+            }
+            if (libretro_unlock_queue && libretro_queue_handle)
+                libretro_unlock_queue(libretro_queue_handle);
+        }
+        LOG_INFO("Switch 2 probe: submit {}{} {} (draws so far {}, textures {})", n, fence ? "" : " (no fence)",
             result == vk::Result::eSuccess ? "done" : "timed out", draws, textures);
     } catch (const vk::SystemError &err) {
         switch2_probe_lost = true;
