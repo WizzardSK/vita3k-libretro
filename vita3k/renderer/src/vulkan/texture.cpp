@@ -125,8 +125,7 @@ void sync_texture(VKContext &context, MemState &mem, std::size_t index, SceGxmTe
 
     if (lookup_result.has_value()) {
         // get the sampler now
-        const bool force_nearest = lookup_result->is_raw_bits
-            || !context.state.texture_cache.format_supports_linear_filter(lookup_result->format);
+        const bool force_nearest = !context.state.texture_cache.format_supports_linear_filter(lookup_result->format);
         context.state.texture_cache.cache_and_bind_sampler(texture, force_nearest);
     } else {
         context.state.texture_cache.cache_and_bind_texture(texture, mem);
