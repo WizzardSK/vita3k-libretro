@@ -1724,10 +1724,42 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
 
     vk::SubmitInfo submit{};
     submit.setCommandBuffers(cmd);
+#ifdef __SWITCH2__
+    // Switch 2 diagnostics: what each frame of the game is copied from, at
+    // every change, and whether the copy finished
+    {
+        static int last_kind = -1;
+        static VkImage last_surface = VK_NULL_HANDLE;
+        static uint32_t last_w = 0, last_h = 0, copies = 0;
+        const int kind = surface ? 1 : (pixels ? 2 : 0);
+        const VkImage surf = static_cast<VkImage>(surface);
+        if (kind != last_kind || surf != last_surface || w != last_w || h != last_h) {
+            LOG_INFO("Switch 2 probe: game frame {} from {} {} format {} {}x{} at {},{} pitch {}, overlays {}", copies,
+                kind == 1 ? "surface" : (kind == 2 ? "pixels" : "nothing"), fmt::ptr(surf), vk::to_string(surface_format),
+                w, h, ox, oy, pitch, has_overlays);
+            last_kind = kind;
+            last_surface = surf;
+            last_w = w;
+            last_h = h;
+        }
+        copies++;
+    }
+#endif
     vk_state.locked_queue_submit(vk_state.general_queue, submit, s_present.fence);
     // the copy is done before the surface may change again, and before the
     // command buffer is recorded anew
+#ifdef __SWITCH2__
+    try {
+        const vk::Result r = vk_state.device.waitForFences(s_present.fence, VK_TRUE, 3'000'000'000ULL);
+        if (r != vk::Result::eSuccess)
+            LOG_ERROR("Switch 2 probe: game frame copy {}", vk::to_string(r));
+    } catch (const std::exception &e) {
+        LOG_ERROR("Switch 2 probe: game frame copy failed: {}", e.what());
+        throw;
+    }
+#else
     (void)vk_state.device.waitForFences(s_present.fence, VK_TRUE, std::numeric_limits<uint64_t>::max());
+#endif
     vk_state.device.resetFences(s_present.fence);
 
     std::lock_guard<std::mutex> lock(libretro.rendered_frame_mutex);
