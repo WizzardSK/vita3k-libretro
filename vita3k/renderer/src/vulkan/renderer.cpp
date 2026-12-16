@@ -1375,7 +1375,16 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
     support_fsr &= static_cast<bool>(physical_device.getFormatProperties(screen_renderer.surface_format.format).optimalTilingFeatures & vk::FormatFeatureFlagBits::eStorageImage);
 #endif
 
-    return init();
+    const bool initialized = init();
+#ifdef __SWITCH2__
+    // Switch 2 diagnostics: the device is lost right after the game's render
+    // targets, each with a mask image, are made; Disable Mask Bit makes none
+    if (config.current_config.disable_mask_bit) {
+        features.use_mask_bit = false;
+        LOG_INFO("Switch 2 probe: mask bit off");
+    }
+#endif
+    return initialized;
 }
 
 void VKState::late_init(const Config &cfg, const std::string_view game_id, MemState &mem) {

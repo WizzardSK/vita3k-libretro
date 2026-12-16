@@ -473,6 +473,9 @@ static bool show_renderer_options() {
     // and the one only the OpenGL renderer reads, of which macOS has none
 #ifdef __APPLE__
     const bool opengl_only_shown = false;
+#elif defined(__SWITCH2__)
+    // Switch 2 diagnostics: read by Vulkan there too (renderer.cpp)
+    const bool opengl_only_shown = true;
 #else
     const bool opengl_only_shown = libretro.active_context != RETRO_HW_CONTEXT_VULKAN;
 #endif
@@ -1733,7 +1736,7 @@ static void libretro_copy_frame_for_presentation(renderer::vulkan::VKState &vk_s
         static uint32_t last_w = 0, last_h = 0, copies = 0;
         const int kind = surface ? 1 : (pixels ? 2 : 0);
         const VkImage surf = static_cast<VkImage>(surface);
-        if (kind != last_kind || surf != last_surface || w != last_w || h != last_h) {
+        if (kind != last_kind || surf != last_surface || w != last_w || h != last_h || (copies >= 560 && copies < 700)) {
             LOG_INFO("Switch 2 probe: game frame {} from {} {} format {} {}x{} at {},{} pitch {}, overlays {}", copies,
                 kind == 1 ? "surface" : (kind == 2 ? "pixels" : "nothing"), fmt::ptr(surf), vk::to_string(surface_format),
                 w, h, ox, oy, pitch, has_overlays);
@@ -3474,7 +3477,7 @@ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick) {
                 lost = true;
                 lr_log(RETRO_LOG_ERROR, "Switch 2 probe: present copy of frame %u failed (%d), %s %ux%u at %u,%u\n", probed, (int)r,
                     src_image != VK_NULL_HANDLE ? "blit from" : "clear", src_w, src_h, src_ox, src_oy);
-            } else if (probed % 100 == 0 || (src_image != VK_NULL_HANDLE && probed < 20)) {
+            } else if (probed % 100 == 0 || (src_image != VK_NULL_HANDLE && probed < 20) || (probed >= 560 && probed < 700)) {
                 lr_log(RETRO_LOG_INFO, "Switch 2 probe: present copy of frame %u done (%s %ux%u at %u,%u into %ux%u)\n", probed,
                     src_image != VK_NULL_HANDLE ? "blit" : "clear", src_w, src_h, src_ox, src_oy, vkp.width, vkp.height);
             }
