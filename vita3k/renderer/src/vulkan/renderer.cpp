@@ -616,7 +616,12 @@ void switch2_probe_budget(const char *where) {
     }
 }
 
+} // namespace renderer::vulkan
+extern std::atomic<bool> g_switch2_probe_mem_log;
+namespace renderer::vulkan {
+
 void switch2_probe_rearm(VKState &state) {
+    g_switch2_probe_mem_log = true;
     switch2_probe_state = &state;
     switch2_probe_budget("render target");
     if (!switch2_probe_game_targets.exchange(true)) {

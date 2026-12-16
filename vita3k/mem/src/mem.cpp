@@ -33,6 +33,7 @@
 #undef BITL
 #endif
 #include <malloc.h>
+#include <atomic>
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -99,6 +100,9 @@ static bool g_switch_commit_failed = false;
 // reservation with svcMapMemory. Tracks which pool page backs each guest page so
 // frees can unmap and recycle it.
 static uint8_t *g_switch_pool = nullptr;
+// Switch 2 diagnostics: set once the game makes its render targets; from then
+// on each alias of guest memory made or removed is logged
+std::atomic<bool> g_switch2_probe_mem_log{ false };
 // Free host-page runs as {start_slot -> page_count}, kept coalesced. Each guest
 // allocation is backed by a CONTIGUOUS run of host pages: guest code and the
 // module loader do bulk memcpy/memset across a whole guest allocation, which only
@@ -237,6 +241,9 @@ static bool switch_decommit_range(MemState &state, uint64_t start, uint64_t size
         uint8_t *const host = state.memory.get() + static_cast<size_t>(pp) * 0x1000;
         void *const src = g_switch_pool + static_cast<size_t>(pp) * 0x1000;
         const Result rc = svcUnmapMemory(host, src, static_cast<size_t>(runlen) * 0x1000);
+        if (g_switch2_probe_mem_log)
+            LOG_INFO("Switch 2 probe: guest 0x{:X} ({} pages) unmapped at {} from {}: 0x{:X}",
+                (static_cast<uint64_t>(gp0) + i) * 0x1000, runlen, fmt::ptr(host), fmt::ptr(src), rc);
         if (R_FAILED(rc)) {
             // The kernel alias is still live. Keep both maps and keep the pool
             // run allocated; recycling it would give two guest ranges the same
@@ -644,6 +651,9 @@ static Address alloc_inner(MemState &state, uint32_t start_page, uint32_t page_c
             uint8_t *const try_host = state.memory.get() + static_cast<size_t>(run) * STANDARD_PAGE_SIZE;
             void *const try_src = g_switch_pool + static_cast<size_t>(run) * STANDARD_PAGE_SIZE;
             const Result ret = svcMapMemory(try_host, try_src, static_cast<size_t>(need) * STANDARD_PAGE_SIZE);
+            if (g_switch2_probe_mem_log)
+                LOG_INFO("Switch 2 probe: guest '{}' 0x{:X} ({} pages) mapped at {} from {}: 0x{:X}", name, addr, need,
+                    fmt::ptr(try_host), fmt::ptr(try_src), ret);
             if (R_SUCCEEDED(ret)) {
                 mapped = true;
                 break;
