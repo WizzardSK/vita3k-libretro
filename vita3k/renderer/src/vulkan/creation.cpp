@@ -207,6 +207,7 @@ VKRenderTarget::VKRenderTarget(VKState &state, const SceGxmRenderTargetParams &p
     LOG_INFO("Switch 2 probe: render target {}x{} (params {}x{}, multisample {}, scenes {}), depth {}x{}, interlock {}, mask {}",
         width, height, params.width, params.height, static_cast<int>(params.multisampleMode), params.scenesPerFrame,
         depthstencil.width, depthstencil.height, state.features.support_shader_interlock, state.features.use_mask_bit);
+    switch2_probe_rearm();
 #endif
     // transition images to their right state
     vk::CommandBuffer cmd_buffer = vkutil::create_single_time_command(state.device, state.general_command_pool);

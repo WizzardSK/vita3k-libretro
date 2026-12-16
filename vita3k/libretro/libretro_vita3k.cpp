@@ -909,6 +909,7 @@ static struct {
     PFN_vkWaitForFences WaitForFences;
     PFN_vkResetFences ResetFences;
     PFN_vkQueueSubmit QueueSubmit;
+    PFN_vkQueueWaitIdle QueueWaitIdle;
 } vkfn = {};
 
 static void libretro_vk_load_functions(const struct retro_hw_render_interface_vulkan *vulkan) {
@@ -943,6 +944,7 @@ static void libretro_vk_load_functions(const struct retro_hw_render_interface_vu
     LOAD_VK_DEV(WaitForFences);
     LOAD_VK_DEV(ResetFences);
     LOAD_VK_DEV(QueueSubmit);
+    LOAD_VK_DEV(QueueWaitIdle);
 #undef LOAD_VK_DEV
 #undef LOAD_VK_INST
 }
@@ -3462,6 +3464,25 @@ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick) {
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cmd;
     vulkan->lock_queue(vulkan->handle);
+#ifdef __SWITCH2__
+    // Switch 2 diagnostics: once the game has render targets, RetroArch's
+    // previous frame is waited for before this copy, so a lost device is
+    // told apart between RetroArch's frame and the core's copy
+    if (renderer::vulkan::switch2_probe_game_targets && vkfn.QueueWaitIdle) {
+        static uint32_t waits = 0;
+        static bool lost = false;
+        if (!lost && waits < 3000) {
+            const VkResult r = vkfn.QueueWaitIdle(vulkan->queue);
+            if (r != VK_SUCCESS) {
+                lost = true;
+                lr_log(RETRO_LOG_ERROR, "Switch 2 probe: RetroArch's frame before copy %u lost the device (%d)\n", waits, (int)r);
+            } else if (waits < 40 || waits % 100 == 0) {
+                lr_log(RETRO_LOG_INFO, "Switch 2 probe: RetroArch's frame before copy %u done\n", waits);
+            }
+            waits++;
+        }
+    }
+#endif
     vkfn.QueueSubmit(vulkan->queue, 1, &submit, vkp.fences[index]);
     vulkan->unlock_queue(vulkan->handle);
     vkp.fence_pending[index] = true;

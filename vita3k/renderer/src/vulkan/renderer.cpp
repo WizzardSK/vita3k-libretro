@@ -592,6 +592,14 @@ void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_
 std::atomic<uint32_t> switch2_probe_draws{ 0 };
 std::atomic<uint32_t> switch2_probe_textures{ 0 };
 static std::atomic<uint32_t> switch2_probe_submits{ 0 };
+std::atomic<bool> switch2_probe_game_targets{ false };
+
+void switch2_probe_rearm() {
+    if (!switch2_probe_game_targets.exchange(true)) {
+        switch2_probe_submits = 0;
+        LOG_INFO("Switch 2 probe: game render targets begin, every submission is waited for again");
+    }
+}
 static std::atomic<bool> switch2_probe_lost{ false };
 
 void VKState::switch2_probe_submit(vk::Fence fence) {

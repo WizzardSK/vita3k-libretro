@@ -39,6 +39,10 @@ namespace renderer::vulkan {
 constexpr uint32_t SWITCH2_PROBE_SUBMITS = 400;
 constexpr uint32_t SWITCH2_PROBE_LOGGED = 64;
 extern std::atomic<uint32_t> switch2_probe_draws;
+// set when the game makes its first render target: from then on the probe
+// waits for every submission again, and the core for RetroArch's frames
+extern std::atomic<bool> switch2_probe_game_targets;
+void switch2_probe_rearm();
 extern std::atomic<uint32_t> switch2_probe_textures;
 #endif
 
