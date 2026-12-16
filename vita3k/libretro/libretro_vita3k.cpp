@@ -3479,6 +3479,8 @@ static bool present_vulkan_frame(uint64_t run_index, bool trace_this_tick) {
             } else if (waits < 40 || waits % 100 == 0) {
                 lr_log(RETRO_LOG_INFO, "Switch 2 probe: RetroArch's frame before copy %u done\n", waits);
             }
+            if (!lost && waits < 40 && waits % 4 == 0)
+                renderer::vulkan::switch2_probe_budget("RetroArch's frame");
             waits++;
         }
     }

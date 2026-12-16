@@ -42,7 +42,10 @@ extern std::atomic<uint32_t> switch2_probe_draws;
 // set when the game makes its first render target: from then on the probe
 // waits for every submission again, and the core for RetroArch's frames
 extern std::atomic<bool> switch2_probe_game_targets;
-void switch2_probe_rearm();
+struct VKState;
+void switch2_probe_rearm(VKState &state);
+// the GPU memory the core's allocator uses and the budget of each heap
+void switch2_probe_budget(const char *where);
 extern std::atomic<uint32_t> switch2_probe_textures;
 #endif
 

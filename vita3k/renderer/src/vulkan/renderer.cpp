@@ -594,7 +594,31 @@ std::atomic<uint32_t> switch2_probe_textures{ 0 };
 static std::atomic<uint32_t> switch2_probe_submits{ 0 };
 std::atomic<bool> switch2_probe_game_targets{ false };
 
-void switch2_probe_rearm() {
+static VKState *switch2_probe_state = nullptr;
+
+void switch2_probe_budget(const char *where) {
+    VKState *state = switch2_probe_state;
+    if (!state || !state->allocator)
+        return;
+    try {
+        const vk::PhysicalDeviceMemoryProperties props = state->physical_device.getMemoryProperties();
+        vma::Budget budgets[VK_MAX_MEMORY_HEAPS] = {};
+        state->allocator.getHeapBudgets(budgets);
+        std::string line;
+        for (uint32_t i = 0; i < props.memoryHeapCount; i++)
+            line += fmt::format(" heap {}{}: core {} MB in {} allocations, process {} MB of budget {} MB", i,
+                (props.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) ? " (device)" : "",
+                budgets[i].statistics.allocationBytes >> 20, budgets[i].statistics.allocationCount,
+                budgets[i].usage >> 20, budgets[i].budget >> 20);
+        LOG_INFO("Switch 2 probe: memory at {}:{}", where, line);
+    } catch (const std::exception &e) {
+        LOG_ERROR("Switch 2 probe: memory at {} not read: {}", where, e.what());
+    }
+}
+
+void switch2_probe_rearm(VKState &state) {
+    switch2_probe_state = &state;
+    switch2_probe_budget("render target");
     if (!switch2_probe_game_targets.exchange(true)) {
         switch2_probe_submits = 0;
         LOG_INFO("Switch 2 probe: game render targets begin, every submission is waited for again");
