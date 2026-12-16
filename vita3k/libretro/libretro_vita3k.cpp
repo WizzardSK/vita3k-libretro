@@ -3900,7 +3900,9 @@ static void read_core_options() {
     });
 
     read_core_option("vita3k_disable_mask_bit", "disabled", [](const char *value) {
-        libretro.cfg->current_config.disable_mask_bit = parse_enabled_option(value, false);
+        // Also the global value: starting the game rebuilds current_config from it
+        libretro.cfg->disable_mask_bit = parse_enabled_option(value, false);
+        libretro.cfg->current_config.disable_mask_bit = libretro.cfg->disable_mask_bit;
     });
     
     read_core_option("vita3k_high_accuracy", "disabled", [](const char *value) {
