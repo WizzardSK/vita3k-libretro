@@ -33,6 +33,36 @@
 #include <SDL3/SDL_mutex.h>
 #include <SDL3/SDL_thread.h>
 
+#ifdef __SWITCH2__
+#include <switch.h>
+#ifdef BIT
+#undef BIT
+#endif
+#include <atomic>
+
+// A Horizon thread runs only on the core it was made on unless its core mask
+// says otherwise, so every guest thread (and RetroArch's own) shared one core,
+// and the game's busy workers could starve the thread that keeps the GPU fed.
+// Each guest thread may run on every core the process has, starting on a
+// different one in turn.
+static void switch2_use_all_cores() {
+    u64 mask = 0;
+    if (R_FAILED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) || !mask)
+        return;
+    static std::atomic<unsigned> next{ 1 };
+    unsigned skip = next.fetch_add(1) % __builtin_popcountll(mask);
+    int core = 0;
+    for (u64 left = mask; left; left &= left - 1) {
+        core = __builtin_ctzll(left);
+        if (skip-- == 0)
+            break;
+    }
+    const Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, static_cast<u32>(mask));
+    if (R_FAILED(rc))
+        LOG_WARN("Switch 2: core mask 0x{:X} not set: 0x{:X}", mask, rc);
+}
+#endif
+
 int CorenumAllocator::new_corenum() {
     const std::lock_guard<std::mutex> guard(lock);
 
@@ -63,6 +93,9 @@ static int SDLCALL thread_function(void *data) {
     ThreadParams params = *static_cast<const ThreadParams *>(data);
     SDL_SignalSemaphore(params.host_may_destroy_params);
     ThreadStatePtr thread = std::move(params.thread);
+#ifdef __SWITCH2__
+    switch2_use_all_cores();
+#endif
 #ifdef TRACY_ENABLE
     if (!thread->name.empty()) {
         tracy::SetThreadName(thread->name.c_str());
