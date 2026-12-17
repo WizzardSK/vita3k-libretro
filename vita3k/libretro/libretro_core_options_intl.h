@@ -28025,7 +28025,7 @@ struct retro_core_options_v2 options_ja = {
 #define OPTION_VAL_13_KO NULL
 #define OPTION_VAL_14_KO NULL
 #define OPTION_VAL_15_KO NULL
-#define OPTION_VAL_16_VITA3K_SYS_LANG_KO NULL
+#define OPTION_VAL_16_VITA3K_SYS_LANG_KO "폴란드어"
 #define OPTION_VAL_17_KO NULL
 #define OPTION_VAL_18_KO NULL
 #define OPTION_VAL_19_KO NULL
@@ -45023,11 +45023,11 @@ struct retro_core_options_v2 options_val = {
 #define CATEGORY_MSG_REMOVE_CONTENT_APPLIES_LATER_LABEL_VN "Thao tác Xóa nội dung sẽ có hiệu lực khi nội dung được đóng hoặc khởi động lại."
 #define CATEGORY_MSG_NO_MEMORY_MAPPING_LABEL_VN "Bộ xử lý đồ họa này không hỗ trợ Ánh xạ bộ nhớ {}, {} sử dụng thay thế"
 #define CATEGORY_MSG_BACKEND_OPTION_UNAVAILABLE_LABEL_VN "Trình Dựng hình đồ họa phụ trợ yêu cầu {0}, nhưng RetroArch không thể cung cấp {0} cho trình giả lập; đang chạy bằng {1}"
-#define CATEGORY_MSG_VIDEO_DRIVER_UNAVAILABLE_LABEL_VN "Trình điều khiển đồ họa của RetroArch là {0}, nhưng RetroArch không thể cung cấp {0} cho trình giả lập; đang chạy bằng {1}"
-#define CATEGORY_MSG_NO_VULKAN_OR_OPENGL_LABEL_VN "RetroArch không cung cấp cho trình giả lập Vulkan hoặc OpenGL 4.4. Hãy đặt Cài đặt > Trình điều khiển > Đồ họa thành vulkan hoặc glcore."
-#define CATEGORY_MSG_NO_VULKAN_LABEL_VN "RetroArch không cung cấp Vulkan cho trình giả lập. Hãy đặt Cài đặt > Trình điều khiển > Đồ họa thành vulkan."
+#define CATEGORY_MSG_VIDEO_DRIVER_UNAVAILABLE_LABEL_VN "Driver đồ họa của RetroArch là {0}, nhưng RetroArch không thể cung cấp {0} cho trình giả lập; đang chạy bằng {1}"
+#define CATEGORY_MSG_NO_VULKAN_OR_OPENGL_LABEL_VN "RetroArch không cung cấp cho trình giả lập Vulkan hoặc OpenGL 4.4. Hãy đặt Cài đặt > Driver > Đồ họa thành vulkan hoặc glcore."
+#define CATEGORY_MSG_NO_VULKAN_LABEL_VN "RetroArch không cung cấp Vulkan cho trình giả lập. Hãy đặt Cài đặt > Driver > Đồ họa thành vulkan."
 #define VITA3K_BACKEND_RENDERER_LABEL_VN "Bộ Dựng hình đồ họa"
-#define VITA3K_BACKEND_RENDERER_INFO_0_VN "Bộ xử lý đồ họa, khuyến nghị sử dụng Vulkan. Tự động sử dụng trình điều khiển hình ảnh của giao diện chính."
+#define VITA3K_BACKEND_RENDERER_INFO_0_VN "Bộ xử lý đồ họa, khuyến nghị sử dụng Vulkan. Tự động sử dụng Driver hình ảnh của giao diện chính."
 #define OPTION_VAL_AUTO_VN "Tự động"
 #define OPTION_VAL_VULKAN_VN NULL
 #define OPTION_VAL_OPENGL_VN NULL
@@ -45184,7 +45184,7 @@ struct retro_core_options_v2 options_val = {
 #define VITA3K_HTTP_READ_END_SLEEP_LABEL_VN "Thời gian chờ khi kết thúc đọc HTTP"
 #define VITA3K_HTTP_READ_END_SLEEP_INFO_0_VN "Thời gian chờ giữa các lần thử đọc lại. Giá trị thấp hơn có thể cải thiện hiệu năng, nhưng có thể khiến trò chơi hoạt động không ổn định nếu kết nối quá kém. Có hiệu lực vào lần khởi chạy trò chơi tiếp theo."
 #define VITA3K_FRONT_CAMERA_LABEL_VN "Camera trước"
-#define VITA3K_FRONT_CAMERA_INFO_0_VN "Hình ảnh camera trước của máy Vita. Camera của thiết bị: camera của RetroArch (phải bật Cài đặt > Quyền riêng tư > Quyền truy cập camera và có trình điều khiển camera dành cho nền tảng này). Hình ảnh: system/vita3k/camera/front.png hoặc front.jpg. Màu đơn sắc: Màu camera trước. Khi một nguồn không khả dụng, nguồn tiếp theo sẽ được sử dụng. Có hiệu lực vào lần tiếp theo trò chơi mở camera."
+#define VITA3K_FRONT_CAMERA_INFO_0_VN "Hình ảnh camera trước của máy Vita. Camera của thiết bị: camera của RetroArch (phải bật Cài đặt > Quyền riêng tư > Quyền truy cập camera và có Driver camera dành cho nền tảng này). Hình ảnh: system/vita3k/camera/front.png hoặc front.jpg. Màu đơn sắc: Màu camera trước. Khi một nguồn không khả dụng, nguồn tiếp theo sẽ được sử dụng. Có hiệu lực vào lần tiếp theo trò chơi mở camera."
 #define OPTION_VAL_HOST_VN "Camera của thiết bị"
 #define OPTION_VAL_IMAGE_VN "Hình ảnh"
 #define OPTION_VAL_COLOR_VN "Màu đơn sắc"
@@ -45197,7 +45197,7 @@ struct retro_core_options_v2 options_val = {
 #define OPTION_VAL_65280_VN "Xanh Lá"
 #define OPTION_VAL_16711680_VN "Xanh dương"
 #define VITA3K_BACK_CAMERA_LABEL_VN "Camera sau"
-#define VITA3K_BACK_CAMERA_INFO_0_VN "Hình ảnh camera sau của máy Vita. Camera của thiết bị: camera của RetroArch (phải bật Cài đặt > Quyền riêng tư > Quyền truy cập camera và có trình điều khiển camera dành cho nền tảng này). Hình ảnh: system/vita3k/camera/back.png hoặc back.jpg. Màu đơn sắc: Màu camera sau. Khi một nguồn không khả dụng, nguồn tiếp theo sẽ được sử dụng. Có hiệu lực vào lần tiếp theo trò chơi mở camera."
+#define VITA3K_BACK_CAMERA_INFO_0_VN "Hình ảnh camera sau của máy Vita. Camera của thiết bị: camera của RetroArch (phải bật Cài đặt > Quyền riêng tư > Quyền truy cập camera và có Driver camera dành cho nền tảng này). Hình ảnh: system/vita3k/camera/back.png hoặc back.jpg. Màu đơn sắc: Màu camera sau. Khi một nguồn không khả dụng, nguồn tiếp theo sẽ được sử dụng. Có hiệu lực vào lần tiếp theo trò chơi mở camera."
 #define VITA3K_BACK_CAMERA_COLOR_LABEL_VN "Màu camera sau"
 #define VITA3K_BACK_CAMERA_COLOR_INFO_0_VN "Màu mà camera sau hiển thị khi sử dụng chế độ Màu đơn sắc."
 #define VITA3K_DISABLE_SURFACE_SYNC_LABEL_VN "Tắt đồng bộ bề mặt"
