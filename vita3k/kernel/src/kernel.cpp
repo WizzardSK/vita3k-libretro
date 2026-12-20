@@ -34,11 +34,15 @@
 #include <SDL3/SDL_thread.h>
 
 #ifdef __SWITCH2__
-#include <switch.h>
-#ifdef BIT
-#undef BIT
-#endif
 #include <atomic>
+#include <cstdint>
+
+// The two kernel calls, declared here rather than through <switch.h>: its
+// Mutex and Event clash with Vita3K's own types of those names.
+extern "C" {
+uint32_t svcGetInfo(uint64_t *out, uint32_t id0, uint32_t handle, uint64_t id1);
+uint32_t svcSetThreadCoreMask(uint32_t handle, int32_t preferred_core, uint64_t affinity_mask);
+}
 
 // A Horizon thread runs only on the core it was made on unless its core mask
 // says otherwise, so every guest thread (and RetroArch's own) shared one core,
@@ -46,19 +50,20 @@
 // Each guest thread may run on every core the process has, starting on a
 // different one in turn.
 static void switch2_use_all_cores() {
-    u64 mask = 0;
-    if (R_FAILED(svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) || !mask)
+    constexpr uint32_t info_core_mask = 0, cur_process = 0xFFFF8001, cur_thread = 0xFFFF8000;
+    uint64_t mask = 0;
+    if (svcGetInfo(&mask, info_core_mask, cur_process, 0) != 0 || !mask)
         return;
     static std::atomic<unsigned> next{ 1 };
     unsigned skip = next.fetch_add(1) % __builtin_popcountll(mask);
     int core = 0;
-    for (u64 left = mask; left; left &= left - 1) {
+    for (uint64_t left = mask; left; left &= left - 1) {
         core = __builtin_ctzll(left);
         if (skip-- == 0)
             break;
     }
-    const Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, static_cast<u32>(mask));
-    if (R_FAILED(rc))
+    const uint32_t rc = svcSetThreadCoreMask(cur_thread, core, mask);
+    if (rc != 0)
         LOG_WARN("Switch 2: core mask 0x{:X} not set: 0x{:X}", mask, rc);
 }
 #endif
