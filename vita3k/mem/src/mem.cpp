@@ -221,6 +221,14 @@ static void switch_pool_block_slot(uint32_t pp) {
 // Unmap each pool-backed guest page in [start, start+size) and recycle its pool
 // page. Mirrors the mprotect(PROT_NONE)/svcUnmapPhysicalMemory decommit path.
 static bool switch_decommit_range(MemState &state, uint64_t start, uint64_t size) {
+    // Probe: every device loss came right after a partial decommit of guest
+    // memory (HeapBig, kernelalloc). Leave decommitted pages mapped, so the
+    // next run says whether unmapping them is what loses the device.
+    if (start != 0 || size != TOTAL_MEM_SIZE) {
+        if (g_switch2_probe_mem_log)
+            LOG_INFO("Switch 2 probe: guest 0x{:X} ({} pages) left mapped (decommit skipped)", start, size / 0x1000);
+        return true;
+    }
     std::lock_guard<std::mutex> lock(g_switch_pool_mutex);
     const uint32_t gp0 = static_cast<uint32_t>(start / 0x1000);
     const uint32_t npages = static_cast<uint32_t>(size / 0x1000);
