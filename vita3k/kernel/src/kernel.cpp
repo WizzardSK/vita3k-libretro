@@ -42,6 +42,35 @@
 extern "C" {
 uint32_t svcGetInfo(uint64_t *out, uint32_t id0, uint32_t handle, uint64_t id1);
 uint32_t svcSetThreadCoreMask(uint32_t handle, int32_t preferred_core, uint64_t affinity_mask);
+uint32_t svcGetResourceLimitCurrentValue(int64_t *out, uint32_t reslimit, uint32_t which);
+uint32_t svcGetResourceLimitLimitValue(int64_t *out, uint32_t reslimit, uint32_t which);
+uint32_t svcGetThreadPriority(int32_t *out, uint32_t handle);
+}
+extern std::atomic<bool> g_switch2_probe_mem_log;
+
+// Probe: the device is lost each time right after the game starts a burst of
+// worker threads (one host thread each). What the process has used of its
+// thread, memory, event and session limits as each one starts, and its priority.
+static void switch2_probe_thread_limits() {
+    if (!g_switch2_probe_mem_log)
+        return;
+    constexpr uint32_t info_resource_limit = 9, cur_process = 0xFFFF8001, cur_thread = 0xFFFF8000;
+    uint64_t handle = 0;
+    if (svcGetInfo(&handle, info_resource_limit, cur_process, 0) != 0 || !handle) {
+        LOG_INFO("Switch 2 probe: host thread started, no resource limit handle");
+        return;
+    }
+    static const char *const names[] = { "memory", "threads", "events", "transfer memories", "sessions" };
+    std::string line;
+    for (uint32_t which = 0; which < 5; which++) {
+        int64_t cur = -1, lim = -1;
+        svcGetResourceLimitCurrentValue(&cur, static_cast<uint32_t>(handle), which);
+        svcGetResourceLimitLimitValue(&lim, static_cast<uint32_t>(handle), which);
+        line += fmt::format("{}{} {}/{}", which ? ", " : "", names[which], cur, lim);
+    }
+    int32_t prio = -1;
+    svcGetThreadPriority(&prio, cur_thread);
+    LOG_INFO("Switch 2 probe: host thread started (priority {}): {}", prio, line);
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask
@@ -100,6 +129,7 @@ static int SDLCALL thread_function(void *data) {
     ThreadStatePtr thread = std::move(params.thread);
 #ifdef __SWITCH2__
     switch2_use_all_cores();
+    switch2_probe_thread_limits();
 #endif
 #ifdef TRACY_ENABLE
     if (!thread->name.empty()) {
