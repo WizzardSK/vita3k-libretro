@@ -258,7 +258,17 @@ ThreadStatePtr KernelState::create_thread(MemState &mem, const char *name, Ptr<c
     params.thread = thread;
 
     params.host_may_destroy_params = SDL_CreateSemaphore(0);
-    SDL_DetachThread(SDL_CreateThread(&thread_function, thread->name.c_str(), &params));
+    SDL_Thread *host = SDL_CreateThread(&thread_function, thread->name.c_str(), &params);
+#ifdef __SWITCH2__
+    // Probe: the device is lost about when the game has made its 25th host
+    // thread; whether one could not be made at all
+    if (!host) {
+        LOG_ERROR("Switch 2 probe: host thread for '{}' not created: {}", thread->name, SDL_GetError());
+        SDL_DestroySemaphore(params.host_may_destroy_params);
+        return thread;
+    }
+#endif
+    SDL_DetachThread(host);
     SDL_WaitSemaphore(params.host_may_destroy_params);
     SDL_DestroySemaphore(params.host_may_destroy_params);
 
