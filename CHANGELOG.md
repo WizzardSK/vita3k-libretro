@@ -2,6 +2,10 @@
 
 What changed in the libretro core of this fork, newest first. Changes that come with a merge of upstream Vita3K are in upstream's own history; a merge is noted here with the upstream version it brought in.
 
+## December 2026
+
+- A NoNpDrm game archive with an update or DLC inside now starts with them: the bundled update and DLC are decrypted once the game's license is saved. If a bundled update cannot be decrypted, it is removed with a message and the game starts without it (BetterCallShiv).
+
 ## November 2026
 
 - What the user makes is kept in RetroArch's save directory, which can be synced to cloud storage, in its `vita3k` folder laid out as the Vita's storage, wherever Storage Location puts the rest: the accounts with their saves, trophies and play times (`ux0/user`), the photo album (`ux0/picture`) and the registry (`vd0/registry/system.dreg`). What the core's folder still has there (from earlier builds, or a standalone Vita3K folder copied in) is moved over at the next start or reset, shown as Moving data, merged with what the save directory has: a file it already has stays where it was, with a warning in the log. Remove Content's saves and trophies option and Remove Account delete them there. `ux0/data`, where homebrew and ports keep their game files, stays in the core's folder (sco8487).

@@ -3346,6 +3346,14 @@ static GameInstallResult install_or_open(const fs::path &game_path, const fs::pa
     // Check if this specific content is already installed
     if (fs::exists(output_path) && !fs::is_empty(output_path)) {
         if (app_info.app_category.find("gd") != std::string::npos && !install_still_encrypted(output_path)) {
+            const fs::path patch_path = pref_path / "ux0" / "patch" / result.title_id;
+            if (fs::is_directory(patch_path / "sce_pfs")) {
+                GameInstallResult patch_result = result;
+                patch_result.category = "gp";
+                if (!decrypt_nonpdrm_extra(patch_path, pref_path, patch_result)) {
+                    fs::remove_all(patch_path);
+                }
+            }
             // Game: skip if already installed
             lr_log(RETRO_LOG_INFO, "Game '%s' [%s] is already installed.\n",
                 result.title.c_str(), result.title_id.c_str());
@@ -3405,6 +3413,12 @@ static GameInstallResult install_or_open(const fs::path &game_path, const fs::pa
         return result;
     }
 
+    struct BundledExtra {
+        fs::path path;
+        GameInstallResult info;
+    };
+    std::vector<BundledExtra> bundled_extras;
+
     // Also install any additional content (patches, DLC bundled in same archive)
     for (const auto &cpath : content_paths) {
         if (cpath == game_content_path)
@@ -3412,6 +3426,8 @@ static GameInstallResult install_or_open(const fs::path &game_path, const fs::pa
 
         sfo::SfoAppInfo extra_info;
         if (!read_sfo_from_archive(zip, cpath, extra_info, sys_lang))
+            continue;
+        if (extra_info.app_title_id.empty())
             continue;
 
         fs::path extra_output = pref_path / "ux0";
@@ -3428,7 +3444,16 @@ static GameInstallResult install_or_open(const fs::path &game_path, const fs::pa
             continue; // Skip duplicate apps
         }
 
-        extract_archive_content(zip, cpath, extra_output);
+        if (!extract_archive_content(zip, cpath, extra_output)) {
+            lr_log(RETRO_LOG_ERROR, "Failed to extract bundled content: %s\n", cpath.c_str());
+            continue;
+        }
+        GameInstallResult extra_result;
+        extra_result.title_id = extra_info.app_title_id;
+        extra_result.title = extra_info.app_title;
+        extra_result.category = extra_info.app_category;
+        extra_result.content_id = extra_info.app_content_id;
+        bundled_extras.push_back({ extra_output, extra_result });
     }
 
     fclose(fp);
@@ -3445,6 +3470,12 @@ static GameInstallResult install_or_open(const fs::path &game_path, const fs::pa
         // and so is an update or DLC, which would not work encrypted
         fs::remove_all(output_path);
         return result;
+    }
+    for (const auto &extra : bundled_extras) {
+        if (fs::is_directory(extra.path / "sce_pfs")
+            && !decrypt_nonpdrm_extra(extra.path, pref_path, extra.info)) {
+            fs::remove_all(extra.path);
+        }
     }
     if (is_game)
         apply_content(plan, result.title_id, archive_license, pref_path, sys_lang, false);
