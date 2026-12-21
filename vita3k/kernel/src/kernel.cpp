@@ -56,7 +56,9 @@ static void switch2_probe_thread_limits() {
         return;
     constexpr uint32_t info_resource_limit = 9, cur_process = 0xFFFF8001, cur_thread = 0xFFFF8000;
     uint64_t handle = 0;
-    if (svcGetInfo(&handle, info_resource_limit, cur_process, 0) != 0 || !handle) {
+    // InfoType_ResourceLimit takes no handle (0), not the process's
+    (void)cur_process;
+    if (svcGetInfo(&handle, info_resource_limit, 0, 0) != 0 || !handle) {
         LOG_INFO("Switch 2 probe: host thread started, no resource limit handle");
         return;
     }
