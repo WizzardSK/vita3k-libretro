@@ -81,6 +81,11 @@ if(LINUX)
 	set_property(TARGET vita3k_libretro APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 endif()
 
+install(TARGETS vita3k_libretro
+	LIBRARY DESTINATION lib
+	RUNTIME DESTINATION bin
+)
+
 # data/, the built-in shaders and the dialog icons are compiled into the core and
 # unpacked into system/vita3k by it (libretro_vita3k.cpp); the languages are
 # compiled in too (lang/, from i18n/)
