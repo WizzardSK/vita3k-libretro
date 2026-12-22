@@ -2183,7 +2183,8 @@ static constexpr bool k_opengl_available = true;
 #endif
 
 // The context the core runs on: the renderer Backend Renderer names, or with
-// Automatic the one of RetroArch's video driver. When RetroArch cannot give that
+// Automatic the one of RetroArch's video driver (Vulkan for OpenGL ES, which
+// the core has no renderer for). When RetroArch cannot give that
 // one (its driver is another and it may not switch drivers for a core), the
 // other is taken with a notice saying so; with neither, the load fails with a
 // message saying what to set, before the core has set anything up (#2, i30817)
@@ -2199,10 +2200,7 @@ static bool libretro_init_hw_render() {
             preferred = RETRO_HW_CONTEXT_VULKAN;
         want_opengl = k_opengl_available
             && (preferred == RETRO_HW_CONTEXT_OPENGL_CORE
-                || preferred == RETRO_HW_CONTEXT_OPENGL
-                || preferred == RETRO_HW_CONTEXT_OPENGLES2
-                || preferred == RETRO_HW_CONTEXT_OPENGLES3
-                || preferred == RETRO_HW_CONTEXT_OPENGLES_VERSION);
+                || preferred == RETRO_HW_CONTEXT_OPENGL);
     }
 
     if (want_opengl ? try_set_hw_opengl() : try_set_hw_vulkan())
