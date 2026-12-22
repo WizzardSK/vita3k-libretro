@@ -50,6 +50,10 @@ target_link_libraries(vita3k_libretro PRIVATE
 	pugixml::pugixml
 )
 
+# app, overlay and renderer need each other: GNU ld, which reads the archives in
+# order, needs them listed once more
+set_property(TARGET app PROPERTY LINK_INTERFACE_MULTIPLICITY 3)
+
 # Output name: vita3k_libretro.dll / vita3k_libretro.so / vita3k_libretro.dylib
 set_target_properties(vita3k_libretro PROPERTIES
 	PREFIX ""
@@ -77,6 +81,7 @@ if(LINUX)
 	target_link_options(vita3k_libretro PRIVATE
 		"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T"
 		"-Wl,-Bsymbolic"
+		"-Wl,-z,defs"
 		"-Wl,--exclude-libs,ALL")
 	set_property(TARGET vita3k_libretro APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 endif()
