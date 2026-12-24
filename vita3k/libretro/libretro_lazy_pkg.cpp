@@ -647,6 +647,11 @@ struct Mount {
     // A streamable file decrypted out of the PKG a block at a time, written
     // beside its place and renamed into it: written once
     bool stream_to_place(const Pending &p);
+    // A pending file decrypted whole in its place: a unicv file a block at a
+    // time (materialize takes only one signature block, and a bigger file,
+    // like a Unity game's MonoAssembliesPSP2.suprx, failed to load), any
+    // other in one go
+    bool place(Pending &p) { return streamable(p) ? stream_to_place(p) : materialize(p); }
     // The keys a pending file is decrypted with, as PfsFile::init_crypt_ctx
     // derives them
     void crypt_keys(const Pending &p, CryptEngineData &data, derive_keys_ctx &drv);
@@ -1214,7 +1219,7 @@ void materialize_in_layer(const fs::path &target) {
         return;
     Mount::Pending p = it->second;
     layer->pending.erase(it);
-    if (!layer->materialize(p))
+    if (!layer->place(p))
         lr_log(RETRO_LOG_ERROR, "PKG: could not decrypt the update's %s\n", p.entry->name.c_str());
 }
 
@@ -1278,7 +1283,7 @@ void materialize_dlc(const std::string &key) {
         return;
     Mount::Pending p = it->second;
     dlc->pending.erase(it);
-    if (!dlc->materialize(p))
+    if (!dlc->place(p))
         lr_log(RETRO_LOG_ERROR, "PKG: could not decrypt the DLC's %s\n", p.entry->name.c_str());
 }
 
@@ -1297,7 +1302,7 @@ void on_host_file(const fs::path &host) {
     }
     Mount::Pending p = it->second;
     m->pending.erase(it);
-    if (m->materialize(p))
+    if (m->place(p))
         lr_log(RETRO_LOG_DEBUG, "PKG: decrypted %s on first read\n", p.entry->name.c_str());
     else
         lr_log(RETRO_LOG_ERROR, "PKG: could not decrypt %s\n", p.entry->name.c_str());
@@ -1579,7 +1584,7 @@ std::shared_ptr<Mount> build_from(std::unique_ptr<Source> source, const std::str
         for (const std::string &key : eager_now) {
             Mount::Pending p = m->pending[key];
             m->pending.erase(key);
-            if (!m->materialize(p)) {
+            if (!m->place(p)) {
                 error = "cannot decrypt " + p.entry->name;
                 return nullptr;
             }
@@ -1600,7 +1605,7 @@ std::shared_ptr<Mount> build_from(std::unique_ptr<Source> source, const std::str
             const std::string key = upper((app_dir / e->name).lexically_normal().generic_string());
             Mount::Pending p = m->pending[key];
             m->pending.erase(key);
-            if (!(m->streamable(p) ? m->stream_to_place(p) : m->materialize(p))) {
+            if (!m->place(p)) {
                 error = "cannot decrypt " + e->name;
                 return nullptr;
             }
@@ -1777,7 +1782,7 @@ bool install(const fs::path &pkg_path, const fs::path &dir, const std::string &z
             return fail("cancelled");
         Mount::Pending &p = pending.second;
         // An icv file has one hash tree over all of it and is decrypted whole
-        if (!(m->streamable(p) ? m->stream_to_place(p) : m->materialize(p)))
+        if (!m->place(p))
             return fail("cannot decrypt " + p.entry->name);
         done += p.entry->size;
         const int percent = total ? static_cast<int>(100 * done / total) : 100;

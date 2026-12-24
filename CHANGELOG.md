@@ -4,6 +4,7 @@ What changed in the libretro core of this fork, newest first. Changes that come 
 
 ## December 2026
 
+- Run Mode Direct: a big game file that is read whole, such as the MonoAssembliesPSP2.suprx of a Unity game, is decrypted out of the PKG a block at a time. Only a file of one signature block could be decrypted whole, so a bigger one failed to load and Unity games such as Spider: Rite of the Shrouded Moon stayed on their loading image; Installed ran them (sco8487).
 - Backend Renderer, Automatic: with a video driver that is OpenGL ES the core asks for Vulkan first. It asked for desktop OpenGL 4.4, which such a driver cannot give, so every start showed the notice that it runs on Vulkan instead.
 - A NoNpDrm game archive with an update or DLC inside now starts with them: the bundled update and DLC are decrypted once the game's license is saved. If a bundled update cannot be decrypted, it is removed with a message and the game starts without it (BetterCallShiv).
 
