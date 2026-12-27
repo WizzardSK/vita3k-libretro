@@ -40,6 +40,7 @@
 #include <emuenv/state.h>
 #include <gxm/functions.h>
 #include <gxm/state.h>
+#include <ime/functions.h>
 #include <io/state.h>
 #include <io/vfs.h>
 #include <overlay/display_manager.h>
@@ -3093,12 +3094,63 @@ static void lr_status(const std::string &text, unsigned duration_ms) {
     libretro.environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
 }
 
+// A key for the game's text input (the IME dialog, or the IME the game shows
+// itself): what upstream's SDL frontend does with its keys and text input
+// (sdl-frontend session.cpp, handle_ime_keydown / handle_ime_text_input).
+// RetroArch's keyboard, also its overlay keyboard, arrives here.
+static bool libretro_ime_key(unsigned keycode, uint32_t character) {
+    if (!libretro.emuenv || !is_any_ime_active(*libretro.emuenv))
+        return false;
+    EmuEnvState &emuenv = *libretro.emuenv;
+    auto &ime = emuenv.ime;
+    switch (keycode) {
+    case RETROK_BACKSPACE: {
+        const std::lock_guard<std::mutex> lock(ime.mutex);
+        ime_backspace(ime);
+        return true;
+    }
+    case RETROK_RETURN:
+    case RETROK_KP_ENTER:
+        submit_current_ime(emuenv);
+        return true;
+    case RETROK_ESCAPE:
+        dismiss_current_ime(emuenv);
+        return true;
+    case RETROK_LEFT: {
+        const std::lock_guard<std::mutex> lock(ime.mutex);
+        ime_cursor_left(ime);
+        return true;
+    }
+    case RETROK_RIGHT: {
+        const std::lock_guard<std::mutex> lock(ime.mutex);
+        ime_cursor_right(ime);
+        return true;
+    }
+    default:
+        break;
+    }
+    if (character < 32 || character == 127 || character > 0x10FFFF || (character >= 0xD800 && character < 0xE000))
+        return false;
+    std::u16string text;
+    if (character < 0x10000)
+        text += static_cast<char16_t>(character);
+    else {
+        text += static_cast<char16_t>(0xD800 + ((character - 0x10000) >> 10));
+        text += static_cast<char16_t>(0xDC00 + ((character - 0x10000) & 0x3FF));
+    }
+    const std::lock_guard<std::mutex> lock(ime.mutex);
+    ime_commit_text(ime, text);
+    return true;
+}
+
 static void RETRO_CALLCONV libretro_keyboard_event(bool down, unsigned keycode, uint32_t character, uint16_t /*modifiers*/) {
     if (!down)
         return;
     std::lock_guard lock(s_name_entry.mutex);
-    if (!s_name_entry.active)
+    if (!s_name_entry.active) {
+        libretro_ime_key(keycode, character);
         return;
+    }
     if (keycode == RETROK_BACKSPACE) {
         if (!s_name_entry.text.empty())
             s_name_entry.text.pop_back();
