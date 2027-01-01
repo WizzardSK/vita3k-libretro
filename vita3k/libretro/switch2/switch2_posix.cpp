@@ -58,3 +58,13 @@ long sysconf(int name) {
 }
 
 }
+
+// std::basic_format_arg<format_context>::_M_handle_unrecognized(): GCC's <format> calls it for an
+// argument type the formatter does not know, and it lives in libstdc++.so, whose Switch 2 build
+// (libounce) does not export it. The core's std::format calls pulled it in even for plain ints
+// and strings, so the nro would not load; here it does what libstdc++'s does: throw format_error.
+#include <format>
+extern "C" [[noreturn]] void switch2_format_arg_unrecognized() asm("_ZNKSt16basic_format_argISt20basic_format_contextINSt8__format10_Sink_iterIcEEcEE22_M_handle_unrecognizedEv");
+extern "C" [[noreturn]] __attribute__((used)) void switch2_format_arg_unrecognized() {
+    throw std::format_error("format error: unsupported argument type");
+}

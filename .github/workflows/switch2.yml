@@ -46,7 +46,7 @@ jobs:
             $T-readelf -dW $E | grep -E "NEEDED|SONAME"
             echo "retro_* exported:"; $T-nm -D --defined-only $E | grep -c " T retro_"
             for l in $(find $DEVKITPRO/libounce $DEVKITPRO/portlibs/switch2 -name "libounce.so*" -o -name "libstdc++.so*"); do $T-nm -D --defined-only $l 2>/dev/null; done | sed "s/.* //;s/@.*//" | sort -u > have.txt
-            echo "MISSING-BEGIN"; $T-nm -D --undefined-only $E | grep " U " | sed "s/.* //;s/@.*//" | sort -u | comm -23 - have.txt | tee missing.txt; echo "MISSING-END"
+            for o in $(find build -name "*.o"); do $T-nm $o 2>/dev/null | grep -q " U .*_M_handle_unrecognized" && echo "needs _M_handle_unrecognized: $o"; done | head -20; echo "MISSING-BEGIN"; $T-nm -D --undefined-only $E | grep " U " | sed "s/.* //;s/@.*//" | sort -u | comm -23 - have.txt | tee missing.txt; echo "MISSING-END"
             $DEVKITPRO/tools/bin/elf2nro $E vita3k_libretro_libounce.nro && ls -la *.nro
             [ ! -s missing.txt ]'
       - uses: actions/upload-artifact@v4
