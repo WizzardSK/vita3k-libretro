@@ -78,14 +78,16 @@ static void switch2_probe_thread_limits() {
     if (mi.addr)
         svcQueryMemory(&below, &pi, mi.addr - 1);
     svcQueryMemory(&above, &pi, mi.addr + mi.size);
-    // the regions as text first: std::format with this many arguments takes a path
-    // (basic_format_arg::_M_handle_unrecognized) the Switch 2's libstdc++ does not have
-    char regions[192];
-    snprintf(regions, sizeof(regions), "stack 0x%llX+0x%llX type %u (below 0x%llX+0x%llX type %u, above 0x%llX+0x%llX type %u)",
+    // the whole line with snprintf, handed to the log as one string: std::format with these
+    // arguments pulled in basic_format_arg::_M_handle_unrecognized, which the Switch 2's
+    // libstdc++ does not have
+    char line[320];
+    snprintf(line, sizeof(line), "Switch 2 probe: host thread #%d started (priority %d), process memory %llu of %llu MB, stack 0x%llX+0x%llX type %u (below 0x%llX+0x%llX type %u, above 0x%llX+0x%llX type %u)",
+        (int)n, (int)prio, (unsigned long long)(used >> 20), (unsigned long long)(total >> 20),
         (unsigned long long)mi.addr, (unsigned long long)mi.size, mi.type,
         (unsigned long long)below.addr, (unsigned long long)below.size, below.type,
         (unsigned long long)above.addr, (unsigned long long)above.size, above.type);
-    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, {}", n, prio, used >> 20, total >> 20, regions);
+    LOG_INFO("{}", std::string(line));
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask
