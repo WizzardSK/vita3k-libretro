@@ -184,6 +184,9 @@ static constexpr vma::AllocationCreateInfo vma_host_visible = {
 
 vk::CommandBuffer create_single_time_command(vk::Device device, vk::CommandPool cmd_pool);
 void end_single_time_command(vk::Device device, vk::Queue queue, vk::CommandPool cmd_pool, vk::CommandBuffer cmd_buffer);
+// How end_single_time_command submits: in the libretro core the queue is RetroArch's, so the
+// submission has to go through the frontend's lock_queue/unlock_queue like every other one
+void set_queue_submit(void (*submit)(vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence));
 
 vk::ShaderModule load_shader(vk::Device device, const fs::path &shader_path);
 vk::ShaderModule load_shader(vk::Device device, const void *data, const uint32_t size);

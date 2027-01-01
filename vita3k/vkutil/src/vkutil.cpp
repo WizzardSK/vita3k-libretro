@@ -41,6 +41,12 @@ vk::CommandBuffer create_single_time_command(vk::Device device, vk::CommandPool 
     return buffer;
 }
 
+static void (*s_queue_submit)(vk::Queue, const vk::SubmitInfo &, vk::Fence) = nullptr;
+
+void set_queue_submit(void (*submit)(vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence)) {
+    s_queue_submit = submit;
+}
+
 void end_single_time_command(vk::Device device, vk::Queue queue, vk::CommandPool cmd_pool, vk::CommandBuffer cmd_buffer) {
     cmd_buffer.end();
 
@@ -49,7 +55,10 @@ void end_single_time_command(vk::Device device, vk::Queue queue, vk::CommandPool
     // This one's fence waited for, not the whole queue: in the libretro core
     // the queue is RetroArch's, and its frames are on it too
     const vk::Fence fence = device.createFence({});
-    queue.submit(submit_info, fence);
+    if (s_queue_submit)
+        s_queue_submit(queue, submit_info, fence);
+    else
+        queue.submit(submit_info, fence);
     const auto result = device.waitForFences(fence, VK_TRUE, std::numeric_limits<uint64_t>::max());
     device.destroyFence(fence);
     if (result != vk::Result::eSuccess)

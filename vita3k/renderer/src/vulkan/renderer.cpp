@@ -561,6 +561,14 @@ void set_libretro_queue_lock(renderer::State *state, void *handle,
     vk_state->libretro_queue_handle = handle;
     vk_state->libretro_lock_queue = lock_queue;
     vk_state->libretro_unlock_queue = unlock_queue;
+    // the one-off command buffers (render target transitions, surface copies) were submitted
+    // to RetroArch's queue without its lock, from the renderer thread while RetroArch's own
+    // thread submitted too
+    static renderer::vulkan::VKState *s_locked_state = nullptr;
+    s_locked_state = vk_state;
+    vkutil::set_queue_submit(lock_queue ? +[](vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence) {
+        s_locked_state->locked_queue_submit(queue, submit_info, fence);
+    } : nullptr);
 }
 
 namespace renderer::vulkan {

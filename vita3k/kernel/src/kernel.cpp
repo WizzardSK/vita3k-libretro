@@ -43,7 +43,13 @@ extern "C" {
 uint32_t svcGetInfo(uint64_t *out, uint32_t id0, uint32_t handle, uint64_t id1);
 uint32_t svcSetThreadCoreMask(uint32_t handle, int32_t preferred_core, uint64_t affinity_mask);
 uint32_t svcGetThreadPriority(int32_t *out, uint32_t handle);
+uint32_t svcQueryMemory(void *meminfo, uint32_t *pageinfo, uint64_t addr);
 }
+// libnx's MemoryInfo, under its own name (see above)
+struct Switch2MemInfo {
+    uint64_t addr, size;
+    uint32_t type, attr, perm, ipc_refcount, device_refcount, padding;
+};
 extern std::atomic<bool> g_switch2_probe_mem_log;
 
 // Probe: the device is lost each time right after the game starts a burst of
@@ -63,7 +69,16 @@ static void switch2_probe_thread_limits() {
     svcGetInfo(&used, info_used_memory, cur_process, 0);
     int32_t prio = -1;
     svcGetThreadPriority(&prio, cur_thread);
-    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB", n, prio, used >> 20, total >> 20);
+    // where the kernel put this thread's stack (the regions beside it too)
+    Switch2MemInfo mi = {}, below = {}, above = {};
+    uint32_t pi = 0;
+    const uint64_t sp = reinterpret_cast<uint64_t>(&mi);
+    svcQueryMemory(&mi, &pi, sp);
+    if (mi.addr)
+        svcQueryMemory(&below, &pi, mi.addr - 1);
+    svcQueryMemory(&above, &pi, mi.addr + mi.size);
+    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, stack 0x{:X}+0x{:X} type {} (below 0x{:X}+0x{:X} type {}, above 0x{:X}+0x{:X} type {})",
+        n, prio, used >> 20, total >> 20, mi.addr, mi.size, mi.type, below.addr, below.size, below.type, above.addr, above.size, above.type);
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask
