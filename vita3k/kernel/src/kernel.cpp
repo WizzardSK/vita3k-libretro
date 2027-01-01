@@ -36,6 +36,7 @@
 #ifdef __SWITCH2__
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 
 // The two kernel calls, declared here rather than through <switch.h>: its
 // Mutex and Event clash with Vita3K's own types of those names.
@@ -77,11 +78,14 @@ static void switch2_probe_thread_limits() {
     if (mi.addr)
         svcQueryMemory(&below, &pi, mi.addr - 1);
     svcQueryMemory(&above, &pi, mi.addr + mi.size);
-    // two lines: over 12 arguments std::format takes a path the Switch 2's libstdc++ lacks
-    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, stack 0x{:X}+0x{:X} type {}",
-        n, prio, used >> 20, total >> 20, mi.addr, mi.size, mi.type);
-    LOG_INFO("Switch 2 probe: host thread #{} stack neighbours: below 0x{:X}+0x{:X} type {}, above 0x{:X}+0x{:X} type {}",
-        n, below.addr, below.size, below.type, above.addr, above.size, above.type);
+    // the regions as text first: std::format with this many arguments takes a path
+    // (basic_format_arg::_M_handle_unrecognized) the Switch 2's libstdc++ does not have
+    char regions[192];
+    snprintf(regions, sizeof(regions), "stack 0x%llX+0x%llX type %u (below 0x%llX+0x%llX type %u, above 0x%llX+0x%llX type %u)",
+        (unsigned long long)mi.addr, (unsigned long long)mi.size, mi.type,
+        (unsigned long long)below.addr, (unsigned long long)below.size, below.type,
+        (unsigned long long)above.addr, (unsigned long long)above.size, above.type);
+    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, {}", n, prio, used >> 20, total >> 20, regions);
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask
