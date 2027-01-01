@@ -77,8 +77,11 @@ static void switch2_probe_thread_limits() {
     if (mi.addr)
         svcQueryMemory(&below, &pi, mi.addr - 1);
     svcQueryMemory(&above, &pi, mi.addr + mi.size);
-    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, stack 0x{:X}+0x{:X} type {} (below 0x{:X}+0x{:X} type {}, above 0x{:X}+0x{:X} type {})",
-        n, prio, used >> 20, total >> 20, mi.addr, mi.size, mi.type, below.addr, below.size, below.type, above.addr, above.size, above.type);
+    // two lines: over 12 arguments std::format takes a path the Switch 2's libstdc++ lacks
+    LOG_INFO("Switch 2 probe: host thread #{} started (priority {}), process memory {} of {} MB, stack 0x{:X}+0x{:X} type {}",
+        n, prio, used >> 20, total >> 20, mi.addr, mi.size, mi.type);
+    LOG_INFO("Switch 2 probe: host thread #{} stack neighbours: below 0x{:X}+0x{:X} type {}, above 0x{:X}+0x{:X} type {}",
+        n, below.addr, below.size, below.type, above.addr, above.size, above.type);
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask
