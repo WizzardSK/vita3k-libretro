@@ -216,20 +216,19 @@ VKRenderTarget::VKRenderTarget(VKState &state, const SceGxmRenderTargetParams &p
     // depth stencil
     depthstencil.transition_to_discard(cmd_buffer, vkutil::ImageLayout::DepthStencilAttachment, vkutil::ds_subresource_range);
 #ifdef BUILD_LIBRETRO
-    if (state.libretro_lock_queue) state.libretro_lock_queue(state.libretro_queue_handle);
+    // the submission takes RetroArch's queue lock itself (vkutil::set_queue_submit); holding it
+    // here too deadlocked (the lock is not recursive) at the game's first render target
 #ifdef __SWITCH2__
     try {
         vkutil::end_single_time_command(state.device, state.general_queue, state.general_command_pool, cmd_buffer);
         LOG_INFO("Switch 2 probe: render target transition done");
     } catch (const std::exception &e) {
         LOG_ERROR("Switch 2 probe: render target transition failed: {}", e.what());
-        if (state.libretro_unlock_queue) state.libretro_unlock_queue(state.libretro_queue_handle);
         throw;
     }
 #else
     vkutil::end_single_time_command(state.device, state.general_queue, state.general_command_pool, cmd_buffer);
 #endif
-    if (state.libretro_unlock_queue) state.libretro_unlock_queue(state.libretro_queue_handle);
 #else
     {
         std::lock_guard<std::mutex> lock(state.queue_mutex);

@@ -1615,9 +1615,8 @@ std::vector<uint32_t> VKSurfaceCache::dump_frame(Ptr<const void> address, uint32
 
     // this will cause a waitIdle, not an issue
 #ifdef BUILD_LIBRETRO
-    if (state.libretro_lock_queue) state.libretro_lock_queue(state.libretro_queue_handle);
+    // the submission takes RetroArch's queue lock itself (vkutil::set_queue_submit)
     vkutil::end_single_time_command(state.device, state.general_queue, state.general_command_pool, cmd_buffer);
-    if (state.libretro_unlock_queue) state.libretro_unlock_queue(state.libretro_queue_handle);
 #else
     {
         std::lock_guard<std::mutex> lock(state.queue_mutex);
