@@ -576,6 +576,15 @@ namespace renderer::vulkan {
 // RetroArch's queue is shared with the frontend, which must be told around
 // every submission (retro_hw_render_interface_vulkan::lock_queue)
 void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence) {
+#ifdef __SWITCH2__
+    // the probe waits for each submission; one with no fence gets one of its own, as waiting
+    // for the whole shared queue never ended while RetroArch's frame waited on the core
+    vk::Fence own;
+    if (!fence && switch2_probe_wants_wait()) {
+        own = device.createFence(vk::FenceCreateInfo());
+        fence = own;
+    }
+#endif
     if (libretro_lock_queue && libretro_queue_handle) {
         libretro_lock_queue(libretro_queue_handle);
         try {
@@ -590,6 +599,13 @@ void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_
     }
 #ifdef __SWITCH2__
     switch2_probe_submit(fence);
+    if (own) {
+        // not reused before the GPU is done with it: wait without a limit only if the probe's
+        // wait timed out (the submission still owns it)
+        if (device.getFenceStatus(own) != vk::Result::eSuccess)
+            (void)device.waitForFences(own, VK_TRUE, UINT64_MAX);
+        device.destroyFence(own);
+    }
 #endif
 }
 
@@ -639,6 +655,10 @@ void switch2_probe_rearm(VKState &state) {
 }
 static std::atomic<bool> switch2_probe_lost{ false };
 
+bool switch2_probe_wants_wait() {
+    return switch2_probe_submits < SWITCH2_PROBE_SUBMITS && !switch2_probe_lost;
+}
+
 void VKState::switch2_probe_submit(vk::Fence fence) {
     const uint32_t n = switch2_probe_submits++;
     if (n >= SWITCH2_PROBE_SUBMITS || switch2_probe_lost)
@@ -646,22 +666,8 @@ void VKState::switch2_probe_submit(vk::Fence fence) {
     const uint32_t draws = switch2_probe_draws, textures = switch2_probe_textures;
     try {
         vk::Result result = vk::Result::eSuccess;
-        if (fence) {
+        if (fence)
             result = device.waitForFences(fence, VK_TRUE, 3'000'000'000ULL);
-        } else {
-            // no fence to wait for: the whole queue, under RetroArch's lock
-            if (libretro_lock_queue && libretro_queue_handle)
-                libretro_lock_queue(libretro_queue_handle);
-            try {
-                general_queue.waitIdle();
-            } catch (...) {
-                if (libretro_unlock_queue && libretro_queue_handle)
-                    libretro_unlock_queue(libretro_queue_handle);
-                throw;
-            }
-            if (libretro_unlock_queue && libretro_queue_handle)
-                libretro_unlock_queue(libretro_queue_handle);
-        }
         LOG_INFO("Switch 2 probe: submit {}{} {} (draws so far {}, textures {})", n, fence ? "" : " (no fence)",
             result == vk::Result::eSuccess ? "done" : "timed out", draws, textures);
     } catch (const vk::SystemError &err) {

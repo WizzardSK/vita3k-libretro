@@ -44,6 +44,8 @@ extern std::atomic<uint32_t> switch2_probe_draws;
 extern std::atomic<bool> switch2_probe_game_targets;
 struct VKState;
 void switch2_probe_rearm(VKState &state);
+// whether the next submission is still one the probe waits for
+bool switch2_probe_wants_wait();
 // the GPU memory the core's allocator uses and the budget of each heap
 void switch2_probe_budget(const char *where);
 extern std::atomic<uint32_t> switch2_probe_textures;
