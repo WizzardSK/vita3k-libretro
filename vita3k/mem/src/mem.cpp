@@ -105,6 +105,8 @@ static uint8_t *g_switch_pool = nullptr;
 std::atomic<bool> g_switch2_probe_mem_log{ false };
 // set by the Vulkan renderer: an empty submission waited for, to say whether the device still lives
 void (*g_switch2_probe_device_check)(const char *where) = nullptr;
+// the number of the core's host thread this is (0 = not a guest thread), for the probe's per-call checks
+thread_local int g_switch2_probe_thread_no = 0;
 // Free host-page runs as {start_slot -> page_count}, kept coalesced. Each guest
 // allocation is backed by a CONTIGUOUS run of host pages: guest code and the
 // module loader do bulk memcpy/memset across a whole guest allocation, which only

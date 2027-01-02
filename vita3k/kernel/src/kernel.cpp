@@ -53,16 +53,18 @@ struct Switch2MemInfo {
 };
 extern std::atomic<bool> g_switch2_probe_mem_log;
 extern void (*g_switch2_probe_device_check)(const char *where);
+extern thread_local int g_switch2_probe_thread_no;
 
 // Probe: the device is lost each time right after the game starts a burst of
 // worker threads (one host thread each). What the process has used of its
 // thread, memory, event and session limits as each one starts, and its priority.
-static void switch2_probe_thread_limits() {
+static void switch2_probe_thread_limits(const std::string &name) {
     // The resource-limit calls ended the process (not allowed to homebrew):
     // the host threads the core has started, the process's memory use, and the
     // thread's priority instead.
     static std::atomic<unsigned> started{ 0 };
     const unsigned n = started.fetch_add(1) + 1;
+    g_switch2_probe_thread_no = (int)n;
     if (!g_switch2_probe_mem_log)
         return;
     constexpr uint32_t info_total_memory = 6, info_used_memory = 7, cur_process = 0xFFFF8001, cur_thread = 0xFFFF8000;
@@ -82,9 +84,9 @@ static void switch2_probe_thread_limits() {
     // the whole line with snprintf, handed to the log as one string: std::format with these
     // arguments pulled in basic_format_arg::_M_handle_unrecognized, which the Switch 2's
     // libstdc++ does not have
-    char line[320];
-    snprintf(line, sizeof(line), "Switch 2 probe: host thread #%d started (priority %d), process memory %llu of %llu MB, stack 0x%llX+0x%llX type %u (below 0x%llX+0x%llX type %u, above 0x%llX+0x%llX type %u)",
-        (int)n, (int)prio, (unsigned long long)(used >> 20), (unsigned long long)(total >> 20),
+    char line[400];
+    snprintf(line, sizeof(line), "Switch 2 probe: host thread #%d \"%s\" started (priority %d), process memory %llu of %llu MB, stack 0x%llX+0x%llX type %u (below 0x%llX+0x%llX type %u, above 0x%llX+0x%llX type %u)",
+        (int)n, name.c_str(), (int)prio, (unsigned long long)(used >> 20), (unsigned long long)(total >> 20),
         (unsigned long long)mi.addr, (unsigned long long)mi.size, mi.type,
         (unsigned long long)below.addr, (unsigned long long)below.size, below.type,
         (unsigned long long)above.addr, (unsigned long long)above.size, above.type);
@@ -161,7 +163,7 @@ static int SDLCALL thread_function(void *data) {
     ThreadStatePtr thread = std::move(params.thread);
 #ifdef __SWITCH2__
     switch2_use_all_cores();
-    switch2_probe_thread_limits();
+    switch2_probe_thread_limits(thread->name);
 #endif
 #ifdef TRACY_ENABLE
     if (!thread->name.empty()) {

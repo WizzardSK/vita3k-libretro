@@ -148,7 +148,23 @@ static void log_import_call(char emulation_level, uint32_t nid, SceUID thread_id
     }
 }
 
+#ifdef __SWITCH2__
+extern std::atomic<bool> g_switch2_probe_mem_log;
+extern void (*g_switch2_probe_device_check)(const char *where);
+extern thread_local int g_switch2_probe_thread_no;
+#endif
+
 void call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID thread_id) {
+#ifdef __SWITCH2__
+    // Probe: the device is lost within 12 ms of host threads #23-#25 starting, before the
+    // game draws: the first calls each late thread makes, with a device check after each.
+    static thread_local int probe_calls = 0;
+    const bool probe = g_switch2_probe_mem_log && g_switch2_probe_thread_no >= 19 && probe_calls < 16;
+    if (probe) {
+        ++probe_calls;
+        LOG_INFO("Switch 2 probe: host thread #{} (TID {}) call {}: {} {}", g_switch2_probe_thread_no, thread_id, probe_calls, log_hex(nid), std::string(import_name(nid)));
+    }
+#endif
     // HLE - call our C++ function
     if (emuenv.kernel.debugger.watch_import_calls) {
         const std::unordered_set<uint32_t> hle_nid_blacklist = {
@@ -173,6 +189,13 @@ void call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID thread
                 emuenv.missing_nids.insert(nid);
         }
     }
+#ifdef __SWITCH2__
+    if (probe && g_switch2_probe_device_check) {
+        char where[160];
+        snprintf(where, sizeof(where), "host thread #%d after call %d (%s)", g_switch2_probe_thread_no, probe_calls, import_name(nid));
+        g_switch2_probe_device_check(where);
+    }
+#endif
 }
 
 struct SceKernelBootimageModules {
