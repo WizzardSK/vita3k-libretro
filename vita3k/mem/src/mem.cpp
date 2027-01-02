@@ -118,6 +118,13 @@ static bool g_switch_pool_ready = false;
 // If a per-session alias cannot be removed, a new title must not reuse the
 // surviving mapping with a fresh allocator/page table.
 static bool g_switch_pool_cleanup_failed = false;
+// The whole pool aliased into the reservation once, right after it is made: an
+// allocation then only takes a run of slots and a free gives it back, with no
+// svcMapMemory/svcUnmapMemory while the game runs. Each device loss on the Switch 2
+// came right after one of those (HeapBig mapped, kernelalloc unmapped) while the
+// core had nothing on the GPU. Empty if that failed: then each run is mapped as it
+// is taken, as before.
+static std::vector<std::pair<size_t, size_t>> g_switch_premapped; // {first slot, slots}
 
 // Entry for a guest page with no host backing. Must be null: Dynarmic only diverts
 // to the checked memory callbacks on a zero entry, and the desktop "identity" entry
@@ -227,7 +234,7 @@ static bool switch_decommit_range(MemState &state, uint64_t start, uint64_t size
     // run says whether unmapping them is what loses the device. Before that the
     // pool needs its pages back: skipping them all ran it dry while modules
     // loaded.
-    if (g_switch2_probe_mem_log && (start != 0 || size != TOTAL_MEM_SIZE)) {
+    if (g_switch_premapped.empty() && g_switch2_probe_mem_log && (start != 0 || size != TOTAL_MEM_SIZE)) {
         LOG_INFO("Switch 2 probe: guest 0x{:X} ({} pages) left mapped (decommit skipped)", start, size / 0x1000);
         return true;
     }
@@ -250,7 +257,8 @@ static bool switch_decommit_range(MemState &state, uint64_t start, uint64_t size
             runlen++;
         uint8_t *const host = state.memory.get() + static_cast<size_t>(pp) * 0x1000;
         void *const src = g_switch_pool + static_cast<size_t>(pp) * 0x1000;
-        const Result rc = svcUnmapMemory(host, src, static_cast<size_t>(runlen) * 0x1000);
+        // premapped: the slots stay aliased, only the run goes back
+        const Result rc = g_switch_premapped.empty() ? svcUnmapMemory(host, src, static_cast<size_t>(runlen) * 0x1000) : 0;
         if (g_switch2_probe_mem_log)
             LOG_INFO("Switch 2 probe: guest 0x{:X} ({} pages) unmapped at {} from {}: 0x{:X}",
                 (static_cast<uint64_t>(gp0) + i) * 0x1000, runlen, fmt::ptr(host), fmt::ptr(src), rc);
@@ -299,6 +307,51 @@ Address switch_host_to_guest(const MemState &state, const void *host) {
 #endif
 
 #ifdef __SWITCH2__
+// Alias every pool slot into the reservation [base, base + size) now, around
+// whatever the kernel already put there (a thread's stack: those slots are blocked).
+static void switch_premap_pool(u64 base, u64 size) {
+    std::lock_guard<std::mutex> lock(g_switch_pool_mutex);
+    g_switch_premapped.clear();
+    size_t mapped_pages = 0, blocked = 0;
+    bool failed = false;
+    for (u64 q = base; q < base + size && !failed;) {
+        MemoryInfo mi = {};
+        u32 pi = 0;
+        if (R_FAILED(svcQueryMemory(&mi, &pi, q)))
+            break;
+        const u64 seg_begin = mi.addr > q ? mi.addr : q;
+        u64 seg_end = mi.addr + mi.size;
+        if (seg_end > base + size)
+            seg_end = base + size;
+        if (seg_end <= q)
+            break;
+        const size_t slot = static_cast<size_t>((seg_begin - base) / 0x1000), n = static_cast<size_t>((seg_end - seg_begin) / 0x1000);
+        if ((mi.type & 0xFF) == MemType_Unmapped) {
+            const Result rc = svcMapMemory(reinterpret_cast<void *>(seg_begin), g_switch_pool + slot * 0x1000, n * 0x1000);
+            if (R_SUCCEEDED(rc)) {
+                g_switch_premapped.emplace_back(slot, n);
+                mapped_pages += n;
+            } else {
+                LOG_ERROR("Guest pool: premapping {} pages at 0x{:X} failed: 0x{:X}; pages are mapped as they are taken", n, seg_begin, rc);
+                failed = true;
+            }
+        } else {
+            for (size_t k = 0; k < n; k++)
+                switch_pool_block_slot(static_cast<uint32_t>(slot + k));
+            blocked += n;
+        }
+        q = seg_end;
+    }
+    if (failed) {
+        for (const auto &[slot, n] : g_switch_premapped)
+            svcUnmapMemory(static_cast<uint8_t *>(reinterpret_cast<void *>(base)) + slot * 0x1000, g_switch_pool + slot * 0x1000, n * 0x1000);
+        g_switch_premapped.clear();
+        return;
+    }
+    LOG_INFO("Guest pool: all {} pages aliased into the reservation at once ({} pieces, {} slots blocked by kernel mappings)",
+        mapped_pages, g_switch_premapped.size(), blocked);
+}
+
 bool switch_reserve_guest_region() {
     if (g_switch_base) {
         if (g_switch_pool_cleanup_failed) {
@@ -391,6 +444,7 @@ bool switch_reserve_guest_region() {
     }
     g_switch_base = reinterpret_cast<void *>(base);
     g_switch_host_size = want;
+    switch_premap_pool(base, want);
     LOG_INFO("Host backing reserved at 0x{:X} (0x{:X}); Stack region [0x{:X}+0x{:X}], largest free 0x{:X}; guest space 0x{:X}",
         base, want, stack_a, stack_s, best_size, static_cast<u64>(TOTAL_MEM_SIZE));
     return true;
@@ -405,7 +459,22 @@ bool switch_release_page_table_region() {
     // NRO's stacks there and faults (0xD401) on a leftover alias. host and src are
     // both indexed by pool slot, so a contiguous run of committed slots unmaps in a
     // single call. Install runs no guest code, so in practice this loop is empty.
-    if (g_switch_base && g_switch_pool) {
+    if (g_switch_base && g_switch_pool && !g_switch_premapped.empty()) {
+        std::vector<std::pair<size_t, size_t>> left;
+        for (const auto &[slot, n] : g_switch_premapped) {
+            const Result rc = svcUnmapMemory(static_cast<uint8_t *>(g_switch_base) + slot * 0x1000, g_switch_pool + slot * 0x1000, n * 0x1000);
+            if (R_FAILED(rc)) {
+                LOG_ERROR("release: svcUnmapMemory failed for pool slots {}-{}: 0x{:X}", slot, slot + n, rc);
+                left.emplace_back(slot, n);
+            }
+        }
+        g_switch_premapped = left;
+        if (left.empty()) {
+            std::fill(g_switch_guest_pool.begin(), g_switch_guest_pool.end(), -1);
+            std::fill(g_switch_pool_guest.begin(), g_switch_pool_guest.end(), -1);
+        } else
+            aliases_released = false;
+    } else if (g_switch_base && g_switch_pool) {
         const size_t pool_pages = g_switch_pool_guest.size();
         for (size_t pp = 0; pp < pool_pages;) {
             if (g_switch_pool_guest[pp] < 0) {
@@ -654,7 +723,11 @@ static Address alloc_inner(MemState &state, uint32_t start_page, uint32_t page_c
         uint32_t run = UINT32_MAX;
         bool mapped = false;
         int total_blocked = 0;
-        for (int attempt = 0; attempt < 128 && !mapped; attempt++) {
+        if (!g_switch_premapped.empty()) {
+            run = switch_pool_alloc_run(need);
+            mapped = run != UINT32_MAX;
+        }
+        for (int attempt = 0; attempt < 128 && !mapped && g_switch_premapped.empty(); attempt++) {
             run = switch_pool_alloc_run(need);
             if (run == UINT32_MAX)
                 break; // no contiguous run of `need` pages left
