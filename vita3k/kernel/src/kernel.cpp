@@ -100,6 +100,15 @@ static void switch2_use_all_cores() {
     uint64_t mask = 0;
     if (svcGetInfo(&mask, info_core_mask, cur_process, 0) != 0 || !mask)
         return;
+    // Probe: the device is lost as the game starts its workers, and those busy
+    // threads could land on core 3, where the system's own services run: keep
+    // them to the application cores 0-2 when the process has any of them.
+    const uint64_t all = mask;
+    if (mask & 0x7)
+        mask &= 0x7;
+    static std::atomic<bool> said{ false };
+    if (!said.exchange(true))
+        LOG_INFO("Switch 2: process core mask 0x{:X}, guest threads on 0x{:X}", all, mask);
     static std::atomic<unsigned> next{ 1 };
     unsigned skip = next.fetch_add(1) % __builtin_popcountll(mask);
     int core = 0;
