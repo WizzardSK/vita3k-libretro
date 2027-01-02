@@ -52,6 +52,7 @@ struct Switch2MemInfo {
     uint32_t type, attr, perm, ipc_refcount, device_refcount, padding;
 };
 extern std::atomic<bool> g_switch2_probe_mem_log;
+extern void (*g_switch2_probe_device_check)(const char *where);
 
 // Probe: the device is lost each time right after the game starts a burst of
 // worker threads (one host thread each). What the process has used of its
@@ -88,6 +89,11 @@ static void switch2_probe_thread_limits() {
         (unsigned long long)below.addr, (unsigned long long)below.size, below.type,
         (unsigned long long)above.addr, (unsigned long long)above.size, above.type);
     LOG_INFO("{}", std::string(line));
+    // Probe: does the thread's start alone lose the device (before it runs any guest code)?
+    if (g_switch2_probe_device_check) {
+        snprintf(line, sizeof(line), "host thread #%d start", (int)n);
+        g_switch2_probe_device_check(line);
+    }
 }
 
 // A Horizon thread runs only on the core it was made on unless its core mask

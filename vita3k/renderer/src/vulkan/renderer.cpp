@@ -589,6 +589,15 @@ void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_
         libretro_lock_queue(libretro_queue_handle);
         try {
             queue.submit(submit_info, fence);
+        } catch (const vk::SystemError &err) {
+            libretro_unlock_queue(libretro_queue_handle);
+#ifdef __SWITCH2__
+            LOG_ERROR("Switch 2 probe: queue submit threw {} ({} command buffers, {} waits, {} signals)", err.what(),
+                submit_info.commandBufferCount, submit_info.waitSemaphoreCount, submit_info.signalSemaphoreCount);
+            if (auto logger = spdlog::default_logger())
+                logger->flush();
+#endif
+            throw;
         } catch (...) {
             libretro_unlock_queue(libretro_queue_handle);
             throw;
@@ -619,6 +628,7 @@ static std::atomic<uint32_t> switch2_probe_submits{ 0 };
 std::atomic<bool> switch2_probe_game_targets{ false };
 
 static VKState *switch2_probe_state = nullptr;
+static std::atomic<bool> switch2_probe_lost{ false };
 
 void switch2_probe_budget(const char *where) {
     VKState *state = switch2_probe_state;
@@ -642,19 +652,52 @@ void switch2_probe_budget(const char *where) {
 
 } // namespace renderer::vulkan
 extern std::atomic<bool> g_switch2_probe_mem_log;
+extern void (*g_switch2_probe_device_check)(const char *where);
 namespace renderer::vulkan {
+
+// An empty submission on the shared queue, waited for: whether the device is still there at
+// `where` (a thread's start), without touching any of the core's own work
+static void switch2_probe_device_check(const char *where) {
+    VKState *state = switch2_probe_state;
+    if (!state || switch2_probe_lost)
+        return;
+    try {
+        vk::Fence f = state->device.createFence(vk::FenceCreateInfo());
+        const vk::SubmitInfo empty{};
+        if (state->libretro_lock_queue && state->libretro_queue_handle)
+            state->libretro_lock_queue(state->libretro_queue_handle);
+        vk::Result r = vk::Result::eSuccess;
+        try {
+            state->general_queue.submit(empty, f);
+        } catch (...) {
+            if (state->libretro_unlock_queue && state->libretro_queue_handle)
+                state->libretro_unlock_queue(state->libretro_queue_handle);
+            throw;
+        }
+        if (state->libretro_unlock_queue && state->libretro_queue_handle)
+            state->libretro_unlock_queue(state->libretro_queue_handle);
+        r = state->device.waitForFences(f, VK_TRUE, 1'000'000'000ULL);
+        if (r == vk::Result::eSuccess)
+            state->device.destroyFence(f);
+        LOG_INFO("Switch 2 probe: device check at {}: {}", where, r == vk::Result::eSuccess ? "alive" : "timed out");
+    } catch (const vk::SystemError &err) {
+        switch2_probe_lost = true;
+        LOG_ERROR("Switch 2 probe: device check at {}: {}", where, err.what());
+    }
+    if (auto logger = spdlog::default_logger())
+        logger->flush();
+}
 
 void switch2_probe_rearm(VKState &state) {
     g_switch2_probe_mem_log = true;
     switch2_probe_state = &state;
+    g_switch2_probe_device_check = switch2_probe_device_check;
     switch2_probe_budget("render target");
     if (!switch2_probe_game_targets.exchange(true)) {
         switch2_probe_submits = 0;
         LOG_INFO("Switch 2 probe: game render targets begin, every submission is waited for again");
     }
 }
-static std::atomic<bool> switch2_probe_lost{ false };
-
 bool switch2_probe_wants_wait() {
     return switch2_probe_submits < SWITCH2_PROBE_SUBMITS && !switch2_probe_lost;
 }

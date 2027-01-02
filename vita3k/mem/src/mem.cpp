@@ -103,6 +103,8 @@ static uint8_t *g_switch_pool = nullptr;
 // Switch 2 diagnostics: set once the game makes its render targets; from then
 // on each alias of guest memory made or removed is logged
 std::atomic<bool> g_switch2_probe_mem_log{ false };
+// set by the Vulkan renderer: an empty submission waited for, to say whether the device still lives
+void (*g_switch2_probe_device_check)(const char *where) = nullptr;
 // Free host-page runs as {start_slot -> page_count}, kept coalesced. Each guest
 // allocation is backed by a CONTIGUOUS run of host pages: guest code and the
 // module loader do bulk memcpy/memset across a whole guest allocation, which only
